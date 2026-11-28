@@ -10,6 +10,7 @@ import {
   Between,
   DataSource,
   IsNull,
+  Not,
   QueryFailedError,
   Repository,
 } from 'typeorm';
@@ -35,6 +36,7 @@ import {
   type Recommendation,
 } from './application.entity';
 import { ConsentEntity, type ConsentKind } from './consent.entity';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import type { ListApplicationsDto } from './dto/list-applications.dto';
@@ -66,7 +68,18 @@ const POSTGRES_UNIQUE_VIOLATION = '23505';
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type SessionUser = { sub: string; tenantId: string };
+/**
+ * `email`/`role` are optional because most callers only ever need
+ * `sub`/`tenantId` for ownership scoping - `decide()` is the one caller that
+ * also needs them, to write a real actor identity onto the audit-log entry
+ * it records when it blocks a self-approval (WF-11).
+ */
+export type SessionUser = {
+  sub: string;
+  tenantId: string;
+  email?: string;
+  role?: string;
+};
 
 /**
  * Structurally compatible with (but more precise than) `@aim-ready/contracts`'
@@ -115,6 +128,35 @@ export type DecideApplicationResult =
   | { ok: true; stage: 'Offer'; monthlyPayment: number }
   | { ok: true; stage: 'Declined' }
   | { ok: false; error: string };
+
+export type BlockedSelfApproval = {
+  applicationId: string;
+  actorId: string;
+  actorEmail: string;
+  at: string;
+};
+
+export type CleanMakerCheckerPair = {
+  applicationId: string;
+  recommendedBy: string;
+  decidedBy: string;
+  outcome: 'Offer' | 'Declined';
+  decidedAt: string;
+};
+
+/**
+ * WF-11's own "Segregation of duties screen": every blocked self-approval
+ * attempt (read from the audit log's `self_approval_blocked` entries - see
+ * `decide()`'s own write) plus every clean maker-checker pair (derived
+ * read-only from already-persisted application fields - `recommendation.by`
+ * vs. `reviewerId`/`decidedAt` - never its own audit-log write, since every
+ * decided application already records this; see design.md of
+ * `segregation-of-duties-screen`).
+ */
+export type SegregationOfDutiesView = {
+  blockedAttempts: BlockedSelfApproval[];
+  cleanPairs: CleanMakerCheckerPair[];
+};
 
 /**
  * Tenant-wide, not per-approver - there is no per-approver assignment field
@@ -280,6 +322,7 @@ export class ApplicationsService {
     private readonly profiles: Repository<BorrowerProfileEntity>,
     private readonly dataSource: DataSource,
     private readonly tenantConfig: TenantConfigService,
+    private readonly auditLog: AuditLogService,
   ) {}
 
   async create(
@@ -691,6 +734,22 @@ export class ApplicationsService {
       throw new BadRequestException('Application is not awaiting a decision.');
     }
     if (recommendation.by === user.sub) {
+      // Best-effort, same as the guard's own permission_denied write: a
+      // broken audit write must never change the outcome of the refusal
+      // itself (no pass-through, no 500 in its place).
+      try {
+        await this.auditLog.record({
+          tenantId: user.tenantId,
+          action: 'self_approval_blocked',
+          actorId: user.sub,
+          actorEmail: user.email ?? 'unknown',
+          actorRole: user.role ?? 'unknown',
+          reason: 'segregation_of_duties',
+          detail: { applicationId: application.id },
+        });
+      } catch (err) {
+        this.logger.error('Audit log write failed', err as Error);
+      }
       return {
         ok: false,
         error:
@@ -809,6 +868,55 @@ export class ApplicationsService {
       overridesThisWeek,
       medianMinutesToDecide,
     };
+  }
+
+  /**
+   * WF-11's "Segregation of duties screen" - blocked attempts come from the
+   * audit log (`self_approval_blocked`, written by `decide()`); clean pairs
+   * are derived read-only from already-persisted application fields, never
+   * their own audit-log write (every decided application already records
+   * who recommended it and who decided it). Tenant-wide, newest first.
+   */
+  async segregationOfDuties(tenantId: string): Promise<SegregationOfDutiesView> {
+    let decidedApplications: ApplicationEntity[];
+    try {
+      decidedApplications = await this.applications.find({
+        where: {
+          tenantId,
+          decidedAt: Not(IsNull()),
+          reviewerId: Not(IsNull()),
+        },
+        order: { decidedAt: 'DESC' },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Segregation of duties read failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+
+    const auditEntries = await this.auditLog.list(tenantId);
+    const blockedAttempts: BlockedSelfApproval[] = auditEntries
+      .filter((e) => e.action === 'self_approval_blocked')
+      .map((e) => ({
+        applicationId: (e.detail['applicationId'] as string) ?? '',
+        actorId: e.actorId,
+        actorEmail: e.actorEmail,
+        at: e.createdAt,
+      }));
+
+    const cleanPairs: CleanMakerCheckerPair[] = decidedApplications
+      .filter((a) => a.recommendation && a.recommendation.by !== a.reviewerId)
+      .map((a) => ({
+        applicationId: a.id,
+        recommendedBy: a.recommendation!.by,
+        decidedBy: a.reviewerId!,
+        outcome: a.stage === 'Declined' ? 'Declined' : 'Offer',
+        decidedAt: a.decidedAt!.toISOString(),
+      }));
+
+    return { blockedAttempts, cleanPairs };
   }
 
   /**

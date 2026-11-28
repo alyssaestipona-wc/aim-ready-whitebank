@@ -10,6 +10,7 @@ import {
   requestInfoResponseSchema,
   resolveInfoResponseSchema,
   returnToOfficerResponseSchema,
+  segregationOfDutiesResponseSchema,
   staffApplicationDetailSchema,
   staffApplicationListResponseSchema,
   uploadDocumentRequestSchema,
@@ -26,6 +27,7 @@ import {
   type RequestInfoResponse,
   type ResolveInfoResponse,
   type ReturnToOfficerResponse,
+  type SegregationOfDutiesResponse,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
   type UploadDocumentRequest,
@@ -283,6 +285,25 @@ export async function getApprovalsSummary(): Promise<Result<ApprovalsSummaryResp
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = approvalsSummarySchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+export async function getSegregationOfDuties(): Promise<Result<SegregationOfDutiesResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/segregation-of-duties`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = segregationOfDutiesResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

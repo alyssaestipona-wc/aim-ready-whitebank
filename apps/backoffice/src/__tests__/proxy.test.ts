@@ -91,6 +91,11 @@ describe("proxy", () => {
     expect(rewriteTo(proxy(req("/live-approvals", "compliance")))).toContain("/denied")
   })
 
+  it("lets the real SLA watch screen through for the same roles as the simulated one, refusing risk", () => {
+    expect(rewriteTo(proxy(req("/live-sla", "officer")))).toBeNull()
+    expect(rewriteTo(proxy(req("/live-sla", "risk")))).toContain("/denied")
+  })
+
   it("refuses AI models for everyone when the module flag is off", () => {
     expect(rewriteTo(proxy(req("/config/models", "risk", "ai")))).toBeNull()
     expect(rewriteTo(proxy(req("/config/models", "risk", "")))).toContain("/denied")

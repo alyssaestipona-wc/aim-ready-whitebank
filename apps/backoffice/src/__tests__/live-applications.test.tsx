@@ -65,6 +65,7 @@ const DETAIL = {
     { itemId: "gov-id", label: "Government ID", status: "Missing" },
     { itemId: "income-proof", label: "Payslip", status: "Missing" },
   ],
+  bankStatementAnalysis: null,
 }
 
 const REVIEW_DETAIL = { ...DETAIL, stage: "Review", assigneeId: "officer", aiRecommendation: { decision: "approve", amount: 15_000_000, tenor: 24 } }
@@ -647,5 +648,85 @@ describe("document checklist", () => {
     await waitFor(() => expect(screen.getByText("Government ID")).toBeInTheDocument())
     expect(screen.queryByRole("button", { name: "Upload" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument()
+  })
+})
+
+const BANK_STATEMENT_PENDING_DETAIL = {
+  ...DETAIL,
+  stage: "Info requested",
+  infoRequestItems: ["ri1"],
+  infoRequestMessage: "Please upload your bank statements.",
+}
+
+describe("bank statement analysis", () => {
+  it("shows the upload form to an officer while a bank statement is pending", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, BANK_STATEMENT_PENDING_DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Bank statement analysis")).toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Upload and analyze" })).toBeInTheDocument()
+  })
+
+  it("uploads a bank statement and renders the analysis without navigating away", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, BANK_STATEMENT_PENDING_DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Upload and analyze" })).toBeInTheDocument())
+
+    await userEvent.selectOptions(screen.getByLabelText("Bank statement file"), "ok")
+    mockFetchOnce(200, {
+      ok: true,
+      analysis: {
+        estimatedMonthlySalaryCredit: 6_256_000,
+        monthsOfCoverage: 3,
+        recurringObligations: 787_500,
+        averageDailyBalance: 2_502_400,
+        returnedItemsCount: 0,
+        recommendedAmount: 15_000_000,
+      },
+    })
+    mockFetchOnce(200, {
+      ...BANK_STATEMENT_PENDING_DETAIL,
+      bankStatementAnalysis: {
+        estimatedMonthlySalaryCredit: 6_256_000,
+        monthsOfCoverage: 3,
+        recurringObligations: 787_500,
+        averageDailyBalance: 2_502_400,
+        returnedItemsCount: 0,
+        recommendedAmount: 15_000_000,
+      },
+    })
+    await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }))
+    await waitFor(() => expect(screen.getByText(/Months of coverage: 3/)).toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: "Upload and analyze" })).not.toBeInTheDocument()
+  })
+
+  it("shows a distinct error for a refused upload, without losing the form", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, BANK_STATEMENT_PENDING_DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Upload and analyze" })).toBeInTheDocument())
+
+    await userEvent.selectOptions(screen.getByLabelText("Bank statement file"), "type")
+    mockFetchOnce(200, { ok: false, error: "Upload a PDF, JPG, or PNG file." })
+    await userEvent.click(screen.getByRole("button", { name: "Upload and analyze" }))
+    await waitFor(() => expect(screen.getByText("Upload a PDF, JPG, or PNG file.")).toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Upload and analyze" })).toBeInTheDocument()
+  })
+
+  it("does not show the upload action to a non-officer", async () => {
+    setup("approver", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, BANK_STATEMENT_PENDING_DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Bank statement analysis")).toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: "Upload and analyze" })).not.toBeInTheDocument()
+  })
+
+  it("shows nothing extra when no bank statement is pending and none has been analyzed", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Application app-1")).toBeInTheDocument())
+    expect(screen.queryByText("Bank statement analysis")).not.toBeInTheDocument()
   })
 })

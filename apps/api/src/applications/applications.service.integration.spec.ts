@@ -2059,6 +2059,179 @@ describe('ApplicationsService (integration)', () => {
     });
   });
 
+  describe('analyzeBankStatement', () => {
+    const pendingBankStatement = (over: Partial<ApplicationEntity> = {}) =>
+      applications.save(
+        applications.create({
+          tenantId: TENANT_ID,
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          stage: 'Info requested' as const,
+          infoRequestItems: ['ri1'],
+          infoRequestMessage: 'Please upload your bank statements.',
+          decision: { outcome: 'refer', grade: 'A' } as never,
+          ...over,
+        }),
+      );
+
+    it('runs the simulated analysis and writes it, leaving decision unchanged', async () => {
+      const app = await pendingBankStatement();
+      const res = await service.analyzeBankStatement(user(), app.id, {
+        fileName: 'statement.pdf',
+        sizeBytes: 1_000_000,
+        mimeType: 'application/pdf',
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error('expected success');
+      expect(res.analysis.estimatedMonthlySalaryCredit).toBe(
+        Math.round(6_800_000 * 0.92),
+      );
+      expect(res.analysis.monthsOfCoverage).toBe(3);
+      expect(res.analysis.recommendedAmount).toBeLessThanOrEqual(15_000_000);
+      const stored = await applications.findOne({ where: { id: app.id } });
+      expect(stored?.bankStatementAnalysis).toEqual(res.analysis);
+      expect(stored?.decision).toEqual(app.decision);
+    });
+
+    it('refuses when no bank statement is currently requested', async () => {
+      const app = await pendingBankStatement({ infoRequestItems: ['ri2'] });
+      await expect(
+        service.analyzeBankStatement(user(), app.id, {
+          fileName: 'statement.pdf',
+          sizeBytes: 1_000_000,
+          mimeType: 'application/pdf',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses when the application is not Info requested at all', async () => {
+      const app = await pendingBankStatement({
+        stage: 'Review' as const,
+        infoRequestItems: null,
+      });
+      await expect(
+        service.analyzeBankStatement(user(), app.id, {
+          fileName: 'statement.pdf',
+          sizeBytes: 1_000_000,
+          mimeType: 'application/pdf',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses an unsupported file type, leaving any prior analysis unchanged', async () => {
+      const app = await pendingBankStatement();
+      const res = await service.analyzeBankStatement(user(), app.id, {
+        fileName: 'statement.heic',
+        sizeBytes: 1_000_000,
+        mimeType: 'image/heic',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'Upload a PDF, JPG, or PNG file.',
+      });
+      const stored = await applications.findOne({ where: { id: app.id } });
+      expect(stored?.bankStatementAnalysis).toBeNull();
+    });
+
+    it('refuses an oversized file, stating the limit and the actual size', async () => {
+      const app = await pendingBankStatement();
+      const res = await service.analyzeBankStatement(user(), app.id, {
+        fileName: 'statement.pdf',
+        sizeBytes: 41 * 1024 * 1024,
+        mimeType: 'application/pdf',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'This file is 41.0 MB. The limit is 10 MB.',
+      });
+    });
+
+    it('rejects a write based on a stale analysis read (concurrency guard)', async () => {
+      const app = await pendingBankStatement();
+      const staleSnapshot =
+        (await applications.findOne({ where: { id: app.id } }))
+          ?.bankStatementAnalysis ?? null;
+
+      const firstRun = await service.analyzeBankStatement(user(), app.id, {
+        fileName: 'statement.pdf',
+        sizeBytes: 1_000_000,
+        mimeType: 'application/pdf',
+      });
+      expect(firstRun.ok).toBe(true);
+
+      const staleWriteQb = applications
+        .createQueryBuilder()
+        .update(ApplicationEntity)
+        .set({
+          bankStatementAnalysis: {
+            estimatedMonthlySalaryCredit: 1,
+            monthsOfCoverage: 3,
+            recurringObligations: 1,
+            averageDailyBalance: 1,
+            returnedItemsCount: 0,
+            recommendedAmount: 1,
+          },
+        })
+        .where('id = :id', { id: app.id });
+      if (staleSnapshot === null) {
+        staleWriteQb.andWhere('bank_statement_analysis IS NULL');
+      } else {
+        staleWriteQb.andWhere(
+          'bank_statement_analysis = CAST(:prev AS jsonb)',
+          {
+            prev: JSON.stringify(staleSnapshot),
+          },
+        );
+      }
+      const staleResult = await staleWriteQb.execute();
+      expect(staleResult.affected).toBe(0);
+    });
+
+    it("refuses another tenant's application the same way as a missing one", async () => {
+      const app = await pendingBankStatement();
+      await expect(
+        service.analyzeBankStatement(
+          { sub: borrowerId, tenantId: 'another-tenant' },
+          app.id,
+          {
+            fileName: 'statement.pdf',
+            sizeBytes: 1_000_000,
+            mimeType: 'application/pdf',
+          },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        dataSource,
+        tenantConfig,
+      );
+      await expect(
+        brokenService.analyzeBankStatement(
+          user(),
+          '11111111-1111-1111-1111-111111111111',
+          {
+            fileName: 'statement.pdf',
+            sizeBytes: 1_000_000,
+            mimeType: 'application/pdf',
+          },
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
   describe('findMineForBorrower', () => {
     it("returns only the caller's own applications for their tenant", async () => {
       const result = await service.create(user(), validDto());

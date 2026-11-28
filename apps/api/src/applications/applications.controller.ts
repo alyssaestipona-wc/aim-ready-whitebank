@@ -27,6 +27,7 @@ import {
   type RequestInfoResult,
   type ResolveInfoResult,
   type ReturnToOfficerResult,
+  type SegregationOfDutiesView,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
   type UploadDocumentResult,
@@ -105,6 +106,16 @@ export class ApplicationsController {
     });
   }
 
+  // Declared before `GET /:id` for the same reason as `mine` above.
+  @Get('segregation-of-duties')
+  @Roles('compliance')
+  segregationOfDuties(
+    @Req() req: RequestWithSession,
+  ): Promise<SegregationOfDutiesView> {
+    const user = req.user!;
+    return this.applications.segregationOfDuties(user.tenantId);
+  }
+
   @Get(':id')
   @Roles(...STAFF_ROLES)
   detail(
@@ -125,7 +136,12 @@ export class ApplicationsController {
   ): Promise<DecideApplicationResult> {
     const user = req.user!;
     return this.applications.decide(
-      { sub: user.sub, tenantId: user.tenantId },
+      {
+        sub: user.sub,
+        tenantId: user.tenantId,
+        email: user.email,
+        role: user.role,
+      },
       id,
       dto,
     );

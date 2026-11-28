@@ -361,6 +361,28 @@ export const approvePreviewResponseSchema = z.union([
 ])
 export type ApprovePreviewResponse = z.infer<typeof approvePreviewResponseSchema>
 
+/** WF-11's "Segregation of duties screen": blocked self-approval attempts (from the audit log) plus every clean maker-checker pair (derived from already-decided applications). */
+export const segregationOfDutiesResponseSchema = z.object({
+  blockedAttempts: z.array(
+    z.object({
+      applicationId: z.string().min(1),
+      actorId: z.string().min(1),
+      actorEmail: z.string().min(1),
+      at: z.string().min(1),
+    }),
+  ),
+  cleanPairs: z.array(
+    z.object({
+      applicationId: z.string().min(1),
+      recommendedBy: z.string().min(1),
+      decidedBy: z.string().min(1),
+      outcome: z.enum(['Offer', 'Declined']),
+      decidedAt: z.string().min(1),
+    }),
+  ),
+})
+export type SegregationOfDutiesResponse = z.infer<typeof segregationOfDutiesResponseSchema>
+
 export const uploadDocumentRequestSchema = z.object({
   itemId: z.string().min(1),
   fileName: z.string().min(1),

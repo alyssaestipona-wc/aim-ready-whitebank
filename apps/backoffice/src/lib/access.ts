@@ -12,7 +12,7 @@ export type RouteKey =
   | "apps" | "new-app" | "intake" | "live-apps"
   | "signing" | "booking" | "disbursements" | "exceptions"
   | "dash-funnel" | "dash-sla" | "dash-decision" | "dash-reg"
-  | "audit" | "consent" | "aml" | "related" | "governance"
+  | "audit" | "consent" | "aml" | "related" | "governance" | "live-segregation"
   | "products" | "workflows" | "matrix" | "templates" | "notifications" | "decisioning" | "models" | "integrations" | "users" | "tenant"
 
 export type NavItem = { key: RouteKey; label: string; path: string; roles: AccessRole[] }
@@ -67,6 +67,7 @@ export const NAV: NavGroup[] = [
       { key: "aml", label: "AML escalations", path: "/compliance/aml", roles: ["compliance"] },
       { key: "related", label: "Related-party lending", path: "/compliance/related", roles: ["compliance"] },
       { key: "governance", label: "Model governance", path: "/compliance/governance", roles: ["compliance", "risk"] },
+      { key: "live-segregation", label: "Segregation of duties", path: "/live-segregation", roles: ["compliance"] },
     ],
   },
   {

@@ -545,6 +545,19 @@ The real application detail screen SHALL show the application's document checkli
 - **WHEN** the screen renders
 - **THEN** the checklist is shown but no upload or verify action is offered
 
+### Requirement: Real segregation of duties screen
+The console SHALL offer a real (non-simulated) segregation-of-duties screen, reading from `apps/api`, distinct from the existing simulated `/compliance/audit` screen. It SHALL be reachable only by the compliance role and SHALL list every real blocked self-approval attempt and every real clean maker-checker pair.
+
+#### Scenario: Compliance opens the real segregation-of-duties screen
+- **GIVEN** a signed-in compliance user
+- **WHEN** they open the real segregation-of-duties screen
+- **THEN** the screen shows real blocked attempts and real clean maker-checker pairs
+
+#### Scenario: A non-compliance user does not see the real segregation-of-duties screen
+- **GIVEN** a staff user who is not compliance
+- **WHEN** they open the console's navigation
+- **THEN** the real segregation-of-duties route is not offered, and a direct request for it is refused
+
 ### Requirement: Real application detail shows bank statement analysis
 The real application detail screen SHALL offer an officer an upload action for a bank statement while the application is `Info requested` with "Bank statements, last 3 months" pending, and SHALL show the resulting simulated analysis (verified monthly salary credit, months of coverage, recurring obligations, average daily balance, returned-items count, and a recommended amount) once it has run, visible before the officer recommends a decision.
 

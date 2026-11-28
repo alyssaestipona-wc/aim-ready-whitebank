@@ -877,7 +877,9 @@ export class ApplicationsService {
    * their own audit-log write (every decided application already records
    * who recommended it and who decided it). Tenant-wide, newest first.
    */
-  async segregationOfDuties(tenantId: string): Promise<SegregationOfDutiesView> {
+  async segregationOfDuties(
+    tenantId: string,
+  ): Promise<SegregationOfDutiesView> {
     let decidedApplications: ApplicationEntity[];
     try {
       decidedApplications = await this.applications.find({

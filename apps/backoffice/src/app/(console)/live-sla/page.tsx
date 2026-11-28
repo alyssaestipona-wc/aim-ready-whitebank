@@ -1,23 +1,15 @@
 "use client"
 
-import { Badge, Card, ListView, PageHeader, type ListColumn } from "@aim-ready/ui"
+import { Card, ListView, PageHeader, type ListColumn } from "@aim-ready/ui"
 import { formatPeso } from "@aim-ready/core"
 import type { StaffApplicationListItem } from "@aim-ready/contracts"
 import { useRouter } from "next/navigation"
 import * as React from "react"
 
-import { Kpi, KpiGrid } from "@/components/bits"
+import { Kpi, KpiGrid, SlaCell } from "@/components/bits"
 import { listApplications } from "@/mock/actions/applications"
 
 const CLOSED_STAGES = new Set(["Declined", "Disbursed", "Withdrawn"])
-
-/** Matches the simulated console's own breach (<0) and warning (<=2h) thresholds. */
-function SlaCell({ hours }: { hours: number | null }) {
-  if (hours === null) return <span>—</span>
-  if (hours < 0) return <Badge variant="bad">{hours}h (breached)</Badge>
-  if (hours <= 2) return <Badge variant="warn">{hours}h left</Badge>
-  return <span>{hours}h left</span>
-}
 
 /**
  * Real, open applications from apps/api - soonest due first, with real

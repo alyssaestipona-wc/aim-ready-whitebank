@@ -58,4 +58,28 @@ describe('Auth throttling (integration)', () => {
       expect(res.status).not.toBe(429);
     }
   });
+
+  it('rejects invalid /auth/register input before any account is created, via the real ValidationPipe', async () => {
+    const server = app.getHttpServer() as Server;
+    const res = await request(server).post('/auth/register').send({
+      email: 'not-an-email',
+      password: 'short',
+      name: '',
+      age: 5,
+    });
+    expect(res.status).toBe(400);
+  });
+
+  it('returns 429 after the limit on /auth/register, within the window', async () => {
+    // Deliberately invalid so no account is ever created by this test; the
+    // throttle guard runs before the handler regardless of the outcome.
+    const body = { email: 'not-an-email', password: 'short', name: '', age: 5 };
+    const server = app.getHttpServer() as Server;
+    let lastStatus = 0;
+    for (let i = 0; i < 11; i++) {
+      const res = await request(server).post('/auth/register').send(body);
+      lastStatus = res.status;
+    }
+    expect(lastStatus).toBe(429);
+  });
 });

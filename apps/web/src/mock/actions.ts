@@ -1,7 +1,9 @@
 import { formatPeso, type Centavos, type DecisionRecord } from "@aim-ready/core"
 import { createApplicationResponseSchema, loginResponseSchema } from "@aim-ready/contracts"
 
-import { API_BASE_URL, BANK_STEP_MS, BORROWERS, PRODUCTS, TENANT, TODAY, UPLOAD_LIMIT_MB } from "./config"
+import { setSessionCookie } from "@/lib/session-cookie"
+
+import { API_BASE_URL, BANK_STEP_MS, BORROWERS, PRODUCTS, SESSION_COOKIE, TENANT, TODAY, UPLOAD_LIMIT_MB } from "./config"
 import { currentBorrower, myApp, productName } from "./selectors"
 import type { Store } from "./store"
 import type { Application, BorrowerState, ProductCode, Result } from "./types"
@@ -18,7 +20,6 @@ import type { Application, BorrowerState, ProductCode, Result } from "./types"
  * requested onward is still this module's own simulation.
  */
 
-export const SESSION_COOKIE = "wbl_borrower_session"
 export const SIMULATED_STEP = "(simulated bank step)"
 const SERVICE_UNAVAILABLE_ERROR = "We can't sign you in right now. Try again shortly."
 const SUBMIT_UNAVAILABLE_ERROR = "We couldn't submit your application right now. Try again shortly."
@@ -55,14 +56,6 @@ function getSessionToken(): string | null {
   if (typeof document === "undefined") return null
   const hit = document.cookie.split("; ").find((c) => c.startsWith(`${SESSION_COOKIE}=`))
   return hit ? decodeURIComponent(hit.slice(SESSION_COOKIE.length + 1)) : null
-}
-
-function setCookie(value: string | null) {
-  if (typeof document === "undefined") return
-  const secure = process.env.NODE_ENV === "production" ? "; Secure" : ""
-  document.cookie = value
-    ? `${SESSION_COOKIE}=${encodeURIComponent(value)}; path=/; SameSite=Lax${secure}`
-    : `${SESSION_COOKIE}=; path=/; max-age=0; SameSite=Lax${secure}`
 }
 
 export type ApplicationForm = {
@@ -182,7 +175,7 @@ export function createActions(store: Store, opts: ActionOptions = {}) {
       store.update((s) => {
         s.session = who.id
       })
-      setCookie(result.token)
+      setSessionCookie(result.token)
       return { ok: true, borrowerId: who.id }
     },
 
@@ -190,7 +183,7 @@ export function createActions(store: Store, opts: ActionOptions = {}) {
       store.update((s) => {
         s.session = null
       })
-      setCookie(null)
+      setSessionCookie(null)
       return { ok: true }
     },
 

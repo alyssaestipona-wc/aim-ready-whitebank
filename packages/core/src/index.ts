@@ -172,6 +172,30 @@ export function disclosure(input: LoanTermsInput): Disclosure {
 
 export type BureauFile = "Full file" | "Thin file" | "No file";
 
+export type NewBorrowerProfile = {
+  bureau: BureauFile;
+  stable: boolean;
+  sanctions: boolean;
+  defaulted: boolean;
+};
+
+/**
+ * SIMULATED eKYC/bureau/AML check for a brand-new registrant - there is no
+ * real provider integration behind this (none exists anywhere in this
+ * codebase yet), per AGENTS.md's "every adapter ships a simulated provider"
+ * and "be transparent about simulated services" principles. A first-time
+ * registrant has no banking or credit history to check: `bureau` is "Thin
+ * file" (not "Full file", which implies an established history this person
+ * cannot yet have), and a clean `sanctions`/`defaulted` result is the
+ * realistic default for an identity with nothing on file. `stable`
+ * (employment stability) has no real signal to derive from either and
+ * defaults to true, the same optimistic-absent-evidence default this
+ * codebase's other simulated adapters already use.
+ */
+export function simulateNewBorrowerProfile(): NewBorrowerProfile {
+  return { bureau: "Thin file", stable: true, sanctions: false, defaulted: false };
+}
+
 export type DecisionInput = {
   product: string;
   amount: Centavos;

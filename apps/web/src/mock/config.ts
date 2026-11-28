@@ -16,6 +16,9 @@ export const DEMO_PASSWORD = "kalinaw2026"
 /** The real identity service (apps/api); client-side, so this must be a public env var. */
 export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://localhost:3000"
 
+/** Real cookie, shared by the simulated sign-in/out flow and real registration alike. */
+export const SESSION_COOKIE = "wbl_borrower_session"
+
 /** Shown in every timestamp; the prototype is pinned to this day. */
 export const TODAY = "27 Nov"
 

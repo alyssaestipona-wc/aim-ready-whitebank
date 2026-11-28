@@ -100,6 +100,19 @@ export type VerifyCodeRequest = z.infer<typeof verifyCodeRequestSchema>
 export const verifyCodeResponseSchema = z.discriminatedUnion("ok", [loginSessionResultSchema, loginErrorResultSchema])
 export type VerifyCodeResponse = LoginSessionResult | LoginErrorResult
 
+/** Self-service borrower registration; age is the only self-reported decisioning input (see `simulateNewBorrowerProfile` in `@aim-ready/core` for the rest). */
+export const registerRequestSchema = z.object({
+  email: z.string().email(),
+  password: z.string().min(8).max(100),
+  name: z.string().min(1).max(100),
+  age: z.number().int().min(18).max(100),
+})
+export type RegisterRequest = z.infer<typeof registerRequestSchema>
+
+/** A new borrower gets a session immediately, same as a one-step borrower login. */
+export const registerResponseSchema = z.discriminatedUnion("ok", [loginSessionResultSchema, loginErrorResultSchema])
+export type RegisterResponse = LoginSessionResult | LoginErrorResult
+
 export const createApplicationRequestSchema = z.object({
   product: z.enum(["PL", "SL"]),
   amount: z.number().int().positive(),

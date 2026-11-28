@@ -9,7 +9,11 @@ import type { BureauFile } from '@aim-ready/core';
  * the old client-side pipeline always had: it read these from its own
  * local fixture, which a user could never tamper with via the form, but a
  * real server must source them itself rather than accept them in the
- * request body).
+ * request body). The one exception is `age` at registration time
+ * (`AuthService.register()`): it's genuinely self-reported there, since no
+ * session exists yet to source it from - every other field is still a
+ * simulated eKYC/bureau/AML output (`simulateNewBorrowerProfile`), never
+ * client input.
  */
 @Entity({ name: 'borrower_profiles' })
 export class BorrowerProfileEntity {

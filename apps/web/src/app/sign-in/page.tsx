@@ -5,6 +5,8 @@ import { useForm } from "react-hook-form"
 import { zodResolver } from "@hookform/resolvers/zod"
 import { Button, Input, Label } from "@aim-ready/ui"
 
+import Link from "next/link"
+
 import { ErrorNote } from "@/components/portal"
 import { navigateHard } from "@/lib/navigation"
 import { actions } from "@/mock"
@@ -43,6 +45,9 @@ export default function SignInPage() {
           Sign in
         </Button>
       </form>
+      <p className="mt-4 text-center text-[13.5px] text-muted-foreground">
+        New to Kalinaw Bank? <Link href="/sign-up">Create an account</Link>
+      </p>
     </div>
   )
 }

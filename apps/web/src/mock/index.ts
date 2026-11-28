@@ -29,8 +29,8 @@ export function useBankSimulator(intervalMs = 1000) {
   }, [intervalMs])
 }
 
-export { SESSION_COOKIE, SIMULATED_STEP, type ApplicationForm, type UploadChoice } from "./actions"
-export { BANK_STEP_MS, BORROWERS, PRODUCTS, PURPOSES, TENOR_CHOICES, UPLOAD_LIMIT_MB } from "./config"
+export { SIMULATED_STEP, type ApplicationForm, type UploadChoice } from "./actions"
+export { BANK_STEP_MS, BORROWERS, PRODUCTS, PURPOSES, SESSION_COOKIE, TENOR_CHOICES, UPLOAD_LIMIT_MB } from "./config"
 export {
   currentBorrower,
   estimateMonthly,

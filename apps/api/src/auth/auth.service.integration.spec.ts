@@ -3,6 +3,7 @@ import * as bcrypt from 'bcryptjs';
 import { ServiceUnavailableException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 
+import { BorrowerProfileEntity } from '../applications/borrower-profile.entity';
 import { UserEntity } from '../users/user.entity';
 import { AuthService } from './auth.service';
 import { TokenService } from './token.service';
@@ -16,6 +17,7 @@ import { TokenService } from './token.service';
 describe('AuthService (integration)', () => {
   let dataSource: DataSource;
   let repo: Repository<UserEntity>;
+  let profiles: Repository<BorrowerProfileEntity>;
   let service: AuthService;
 
   const TENANT_ID = 'kalinaw';
@@ -30,12 +32,13 @@ describe('AuthService (integration)', () => {
       username: process.env.DB_USERNAME ?? 'aimready',
       password: process.env.DB_PASSWORD ?? 'aimready_dev',
       database: process.env.DB_NAME ?? 'aimready_test',
-      entities: [UserEntity],
+      entities: [UserEntity, BorrowerProfileEntity],
       synchronize: false,
     });
     await dataSource.initialize();
     repo = dataSource.getRepository(UserEntity);
-    service = new AuthService(repo, new TokenService());
+    profiles = dataSource.getRepository(BorrowerProfileEntity);
+    service = new AuthService(repo, dataSource, new TokenService());
   });
 
   afterAll(async () => {
@@ -198,7 +201,11 @@ describe('AuthService (integration)', () => {
     const brokenRepo = {
       findOne: () => Promise.reject(new Error('connection refused')),
     } as unknown as Repository<UserEntity>;
-    const brokenService = new AuthService(brokenRepo, new TokenService());
+    const brokenService = new AuthService(
+      brokenRepo,
+      dataSource,
+      new TokenService(),
+    );
     await expect(
       brokenService.login({
         email: 'juan.delacruz@email.com',
@@ -206,5 +213,129 @@ describe('AuthService (integration)', () => {
         appScope: 'borrower',
       }),
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
+  });
+
+  describe('register', () => {
+    const emails: string[] = [];
+
+    afterEach(async () => {
+      while (emails.length) {
+        const email = emails.pop()!;
+        const row = await repo.findOne({
+          where: { tenantId: TENANT_ID, email },
+        });
+        if (row) {
+          await profiles.query(
+            'DELETE FROM borrower_profiles WHERE user_id = $1',
+            [row.id],
+          );
+          await repo.query('DELETE FROM users WHERE id = $1', [row.id]);
+        }
+      }
+    });
+
+    function uniqueEmail(tag: string): string {
+      const email = `register-${tag}-${Date.now()}@email.com`;
+      emails.push(email);
+      return email;
+    }
+
+    it('creates a real borrower + profile and signs them in immediately', async () => {
+      const email = uniqueEmail('happy');
+      const result = await service.register({
+        email,
+        password: 'a-real-password',
+        name: 'New Borrower',
+        age: 30,
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('expected success');
+      expect(result.kind).toBe('session');
+      expect(result.email).toBe(email);
+      expect(result.role).toBe('borrower');
+
+      const user = await repo.findOne({
+        where: { tenantId: TENANT_ID, email },
+      });
+      expect(user).not.toBeNull();
+      expect(user?.appScope).toBe('borrower');
+
+      const profile = await profiles.findOne({ where: { userId: user!.id } });
+      expect(profile).toMatchObject({
+        age: 30,
+        bureau: 'Thin file',
+        yearsAsCustomer: 0,
+        stable: true,
+        sanctions: false,
+        defaulted: false,
+      });
+
+      // The new password round-trips through the real login path.
+      const loginResult = await service.login({
+        email,
+        password: 'a-real-password',
+        appScope: 'borrower',
+      });
+      expect(loginResult.ok).toBe(true);
+    });
+
+    it('rejects a duplicate email with a generic error, creating nothing', async () => {
+      const email = uniqueEmail('dup');
+      const first = await service.register({
+        email,
+        password: 'a-real-password',
+        name: 'First',
+        age: 25,
+      });
+      expect(first.ok).toBe(true);
+
+      const second = await service.register({
+        email,
+        password: 'a-different-password',
+        name: 'Second',
+        age: 40,
+      });
+      expect(second).toEqual({
+        ok: false,
+        error: "That email can't be used. Try a different one.",
+      });
+
+      const rows = await repo.find({ where: { tenantId: TENANT_ID, email } });
+      expect(rows).toHaveLength(1);
+      expect(rows[0]?.name).toBe('First');
+    });
+
+    it('normalizes the email the same way login does', async () => {
+      const email = uniqueEmail('case');
+      await service.register({
+        email: email.toUpperCase(),
+        password: 'a-real-password',
+        name: 'Case Test',
+        age: 28,
+      });
+      const user = await repo.findOne({
+        where: { tenantId: TENANT_ID, email },
+      });
+      expect(user).not.toBeNull();
+    });
+
+    it('throws a distinct failure when the identity store is unreachable', async () => {
+      const brokenRepo = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<UserEntity>;
+      const brokenService = new AuthService(
+        brokenRepo,
+        dataSource,
+        new TokenService(),
+      );
+      await expect(
+        brokenService.register({
+          email: 'nobody@email.com',
+          password: 'a-real-password',
+          name: 'Nobody',
+          age: 30,
+        }),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
   });
 });

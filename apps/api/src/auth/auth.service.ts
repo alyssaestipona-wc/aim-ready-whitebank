@@ -7,19 +7,29 @@ import {
 } from '@nestjs/common';
 import * as bcrypt from 'bcryptjs';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { DataSource, QueryFailedError, Repository } from 'typeorm';
+import { simulateNewBorrowerProfile } from '@aim-ready/core';
 
-import type { LoginResponse, VerifyCodeResponse } from '@aim-ready/contracts';
+import type {
+  LoginResponse,
+  RegisterResponse,
+  VerifyCodeResponse,
+} from '@aim-ready/contracts';
 
+import { BorrowerProfileEntity } from '../applications/borrower-profile.entity';
 import { UserEntity } from '../users/user.entity';
 import { TokenService } from './token.service';
 import type { LoginDto } from './dto/login.dto';
+import type { RegisterDto } from './dto/register.dto';
 import type { VerifyCodeDto } from './dto/verify-code.dto';
 
 const GENERIC_ERROR = 'Email or password is incorrect.';
 const ADMIN_REFUSED_ON_STAFF_PATH =
   'Tenant administrators sign in at the separate admin console.';
 const INVALID_CODE = 'That code is incorrect. Try again.';
+const REGISTER_ERROR = "That email can't be used. Try a different one.";
+const POSTGRES_UNIQUE_VIOLATION = '23505';
+const PASSWORD_HASH_ROUNDS = 10;
 
 const TENANT_ID = 'kalinaw';
 
@@ -30,6 +40,7 @@ export class AuthService {
   constructor(
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    private readonly dataSource: DataSource,
     private readonly tokens: TokenService,
   ) {}
 
@@ -121,5 +132,80 @@ export class AuthService {
       role: pending.role,
       email: pending.email,
     };
+  }
+
+  /**
+   * Self-service borrower registration - the digital channel's own sign-up.
+   * Creates a real `UserEntity` (borrower) and a `BorrowerProfileEntity` in
+   * one transaction (AGENTS.md: more than one write needs a transaction).
+   * `age` is the only self-reported decisioning input; the rest come from
+   * `simulateNewBorrowerProfile()` - a simulated eKYC/bureau/AML stand-in,
+   * not user input (see that function's own doc comment). Issues a session
+   * immediately on success, the same one-step shape a borrower login gives.
+   */
+  async register(dto: RegisterDto): Promise<RegisterResponse> {
+    const email = dto.email.trim().toLowerCase();
+    try {
+      const existing = await this.users.findOne({
+        where: { tenantId: TENANT_ID, email },
+      });
+      if (existing) return { ok: false, error: REGISTER_ERROR };
+
+      const passwordHash = await bcrypt.hash(
+        dto.password,
+        PASSWORD_HASH_ROUNDS,
+      );
+      const profile = simulateNewBorrowerProfile();
+
+      const user = await this.dataSource.transaction(async (manager) => {
+        const saved = await manager.save(
+          UserEntity,
+          manager.create(UserEntity, {
+            tenantId: TENANT_ID,
+            email,
+            passwordHash,
+            appScope: 'borrower',
+            role: 'borrower',
+            name: dto.name.trim(),
+          }),
+        );
+        await manager.save(
+          BorrowerProfileEntity,
+          manager.create(BorrowerProfileEntity, {
+            userId: saved.id,
+            tenantId: TENANT_ID,
+            age: dto.age,
+            bureau: profile.bureau,
+            yearsAsCustomer: 0,
+            stable: profile.stable,
+            sanctions: profile.sanctions,
+            defaulted: profile.defaulted,
+          }),
+        );
+        return saved;
+      });
+
+      const token = this.tokens.signSession({
+        sub: user.id,
+        tenantId: user.tenantId,
+        appScope: user.appScope,
+        role: user.role,
+        email: user.email,
+      });
+      return { ok: true, kind: 'session', token, role: user.role, email };
+    } catch (err) {
+      if (
+        err instanceof QueryFailedError &&
+        (err as QueryFailedError & { code?: string }).code ===
+          POSTGRES_UNIQUE_VIOLATION
+      ) {
+        return { ok: false, error: REGISTER_ERROR };
+      }
+      this.logger.error(
+        'Registration failed: identity store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('identity_service_unavailable');
+    }
   }
 }

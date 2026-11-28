@@ -41,6 +41,17 @@ function hasSessionCookie(): boolean {
   return document.cookie.split("; ").some((c) => c.startsWith(`${SESSION_COOKIE}=`) && c.length > SESSION_COOKIE.length + 1)
 }
 
+const noSubscription = () => () => {}
+
+/**
+ * Hydration-safe read of the session cookie (every sign-in/out/register in
+ * this app does a hard navigation, so a live subscription isn't needed - a
+ * fresh read on mount matches reality).
+ */
+function useHasRealSession(): boolean {
+  return React.useSyncExternalStore(noSubscription, hasSessionCookie, () => false)
+}
+
 /**
  * Strip, header and content column for every page. Also runs the simulated
  * bank progression and keeps signed-out browsers on the sign-in page.
@@ -51,6 +62,7 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname()
   const borrower = state ? currentBorrower(state) : null
   const pending = state ? pendingCount(myApp(state)) : 0
+  const hasRealSession = useHasRealSession()
   useBankSimulator()
 
   React.useEffect(() => {
@@ -62,9 +74,24 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
       void actions.signOut()
       return
     }
-    if (!borrower && pathname !== "/sign-in") router.replace("/sign-in")
+    // A real-but-not-simulated borrower (e.g. just registered) has no entry
+    // in the mock BORROWERS dict, so `borrower` is null here even though
+    // their real session cookie is perfectly valid - only redirect when
+    // neither is true, so a real screen like /my-applications stays
+    // reachable right after registration (see `@/lib/auth`'s own doc
+    // comment for the real/simulated boundary this crosses).
+    if (!borrower && !hasSessionCookie() && pathname !== "/sign-in" && pathname !== "/sign-up")
+      router.replace("/sign-in")
     if (borrower && pathname === "/sign-in") navigateHard("/")
   }, [state, borrower, pathname, router])
+
+  React.useEffect(() => {
+    // Already signed in (either kind of session) shouldn't be able to land
+    // on and resubmit the sign-up form.
+    if (pathname !== "/sign-up") return
+    if (borrower) navigateHard("/")
+    else if (hasRealSession) navigateHard("/my-applications")
+  }, [borrower, hasRealSession, pathname])
 
   return (
     <div className="flex min-h-screen flex-col bg-g-50">
@@ -117,6 +144,22 @@ export function PortalShell({ children }: { children: React.ReactNode }) {
                   </DropdownMenuItem>
                 </DropdownMenuContent>
               </DropdownMenu>
+            </div>
+          )}
+          {!borrower && hasRealSession && (
+            <div className="ml-auto flex items-center gap-2.5">
+              <button
+                type="button"
+                aria-label="Sign out"
+                onClick={async () => {
+                  await actions.signOut()
+                  navigateHard("/sign-in")
+                }}
+                className="flex items-center gap-1.5 rounded-md border border-border bg-paper px-2.5 py-1.5 text-[13px] text-ink-4"
+              >
+                <LogOutIcon className="size-[16px]" />
+                Sign out
+              </button>
             </div>
           )}
         </Column>

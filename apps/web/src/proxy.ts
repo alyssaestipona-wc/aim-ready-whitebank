@@ -2,9 +2,9 @@ import { NextResponse, type NextRequest } from "next/server"
 
 import { verifySessionToken } from "@/lib/session-token"
 
-/** Must match SESSION_COOKIE in src/mock/actions.ts. */
+/** Must match SESSION_COOKIE in src/mock/config.ts. */
 const SESSION_COOKIE = "wbl_borrower_session"
-const PUBLIC_PATHS = new Set(["/sign-in"])
+const PUBLIC_PATHS = new Set(["/sign-in", "/sign-up"])
 
 /**
  * Sends signed-out requests to the sign-in page before anything renders.

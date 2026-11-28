@@ -401,3 +401,41 @@ export function aiRecommendation(decision: DecisionRecord, appliedAmount: Centav
   const amount = Math.max(1000000, Math.min(appliedAmount, cap));
   return { decision: "approve", amount, tenor: appliedTenor };
 }
+
+export type BankStatementAnalysis = {
+  estimatedMonthlySalaryCredit: Centavos;
+  monthsOfCoverage: number;
+  recurringObligations: Centavos;
+  averageDailyBalance: Centavos;
+  returnedItemsCount: number;
+  recommendedAmount: Centavos;
+};
+
+/**
+ * Simulated bank-statement analysis (DEC-3) - no real OCR/statement
+ * parsing exists anywhere in this codebase (that's `DOC-3`, stretch-tier,
+ * untouched); this is a deterministic function of already-known declared
+ * figures, not a random/lookup-table simulation, so it stays testable.
+ * The 0.92/1.05 ratios are a simulated "under-verification haircut" and
+ * "obligations not captured at application time" - illustrative, not a
+ * real underwriting formula. `recommendedAmount` never exceeds the
+ * application's own originally-requested amount.
+ */
+export function simulateBankStatementAnalysis(
+  declaredIncome: Centavos,
+  declaredObligations: Centavos,
+  requestedAmount: Centavos,
+): BankStatementAnalysis {
+  const estimatedMonthlySalaryCredit = Math.round(declaredIncome * 0.92);
+  const recurringObligations = Math.round(declaredObligations * 1.05);
+  const averageDailyBalance = Math.round(estimatedMonthlySalaryCredit * 0.4);
+  const recommendedAmount = Math.min(requestedAmount, Math.round(estimatedMonthlySalaryCredit * 3));
+  return {
+    estimatedMonthlySalaryCredit,
+    monthsOfCoverage: 3,
+    recurringObligations,
+    averageDailyBalance,
+    returnedItemsCount: 0,
+    recommendedAmount,
+  };
+}

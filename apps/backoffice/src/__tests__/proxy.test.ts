@@ -96,6 +96,19 @@ describe("proxy", () => {
     expect(rewriteTo(proxy(req("/live-sla", "risk")))).toContain("/denied")
   })
 
+  it("lets the real delegated-authority view through for approver/risk/compliance, refusing officer", () => {
+    expect(rewriteTo(proxy(req("/live-matrix", "approver")))).toBeNull()
+    expect(rewriteTo(proxy(req("/live-matrix", "risk")))).toBeNull()
+    expect(rewriteTo(proxy(req("/live-matrix", "compliance")))).toBeNull()
+    expect(rewriteTo(proxy(req("/live-matrix", "officer")))).toContain("/denied")
+  })
+
+  it("lets the real segregation of duties screen through for the compliance role only", () => {
+    expect(rewriteTo(proxy(req("/live-segregation", "compliance")))).toBeNull()
+    expect(rewriteTo(proxy(req("/live-segregation", "risk")))).toContain("/denied")
+    expect(rewriteTo(proxy(req("/live-segregation", "approver")))).toContain("/denied")
+  })
+
   it("refuses AI models for everyone when the module flag is off", () => {
     expect(rewriteTo(proxy(req("/config/models", "risk", "ai")))).toBeNull()
     expect(rewriteTo(proxy(req("/config/models", "risk", "")))).toContain("/denied")

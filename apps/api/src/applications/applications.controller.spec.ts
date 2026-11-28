@@ -72,4 +72,12 @@ describe('ApplicationsController roles', () => {
     expect(rolesOf(proto.uploadDocument)).toEqual(['officer']);
     expect(rolesOf(proto.verifyDocument)).toEqual(['officer']);
   });
+
+  it('restricts segregationOfDuties to the compliance role only, not every staff role', () => {
+    expect(rolesOf(proto.segregationOfDuties)).toEqual(['compliance']);
+  });
+
+  it('restricts analyzeBankStatement to the officer role only, not every staff role', () => {
+    expect(rolesOf(proto.analyzeBankStatement)).toEqual(['officer']);
+  });
 });

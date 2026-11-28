@@ -6,7 +6,7 @@
  * only the case-pipeline-specific pieces (tied to `Stage`/`Outcome`) stay
  * app-local.
  */
-import { StatusPill, cn, type BadgeVariant } from "@aim-ready/ui"
+import { Badge, StatusPill, cn, type BadgeVariant } from "@aim-ready/ui"
 
 export { CoreLabel, GradeBadge, KeyValues, Kpi, KpiGrid, Note, Section, SectionLabel, Split } from "@aim-ready/ui"
 import { Avatar } from "@aim-ready/ui"
@@ -34,6 +34,14 @@ export function SlaBadge({ hours }: { hours: number | null | undefined }) {
   if (hours == null) return <span className="text-subtle">—</span>
   if (hours < 0) return <span className="font-mono text-xs font-medium text-ink">{-hours}h over</span>
   return <span className={cn("font-mono text-xs font-medium", hours <= 2 ? "text-ink-3" : "text-muted-foreground")}>{hours}h left</span>
+}
+
+/** Matches the simulated console's own breach (<0) and warning (<=2h) thresholds. */
+export function SlaCell({ hours }: { hours: number | null }) {
+  if (hours === null) return <span>—</span>
+  if (hours < 0) return <Badge variant="bad">{hours}h (breached)</Badge>
+  if (hours <= 2) return <Badge variant="warn">{hours}h left</Badge>
+  return <span>{hours}h left</span>
 }
 
 /** Label/value rows with hairlines (prototype `dl.rows`). */

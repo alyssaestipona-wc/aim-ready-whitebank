@@ -10,6 +10,7 @@ import {
   Between,
   DataSource,
   IsNull,
+  Not,
   QueryFailedError,
   Repository,
 } from 'typeorm';
@@ -18,8 +19,10 @@ import {
   disclosure,
   formatPeso,
   monthlyPayment,
+  simulateBankStatementAnalysis,
   simulateDecision,
   type AiRecommendation,
+  type BankStatementAnalysis,
   type Disclosure,
   type DecisionInput,
   type DecisionRecord,
@@ -35,6 +38,7 @@ import {
   type Recommendation,
 } from './application.entity';
 import { ConsentEntity, type ConsentKind } from './consent.entity';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import type { ListApplicationsDto } from './dto/list-applications.dto';
@@ -45,7 +49,7 @@ import {
   PRODUCTS,
   POLICY,
   ACCEPTED_DOCUMENT_TYPES,
-  APPROVER_AUTHORITY,
+  BANK_STATEMENT_ITEM_ID,
   DECLINE_REASON_CODES,
   DOCUMENT_SIZE_LIMIT_MB,
   GRADE_RATE,
@@ -66,7 +70,18 @@ const POSTGRES_UNIQUE_VIOLATION = '23505';
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-export type SessionUser = { sub: string; tenantId: string };
+/**
+ * `email`/`role` are optional because most callers only ever need
+ * `sub`/`tenantId` for ownership scoping - `decide()` is the one caller that
+ * also needs them, to write a real actor identity onto the audit-log entry
+ * it records when it blocks a self-approval (WF-11).
+ */
+export type SessionUser = {
+  sub: string;
+  tenantId: string;
+  email?: string;
+  role?: string;
+};
 
 /**
  * Structurally compatible with (but more precise than) `@aim-ready/contracts`'
@@ -116,6 +131,35 @@ export type DecideApplicationResult =
   | { ok: true; stage: 'Declined' }
   | { ok: false; error: string };
 
+export type BlockedSelfApproval = {
+  applicationId: string;
+  actorId: string;
+  actorEmail: string;
+  at: string;
+};
+
+export type CleanMakerCheckerPair = {
+  applicationId: string;
+  recommendedBy: string;
+  decidedBy: string;
+  outcome: 'Offer' | 'Declined';
+  decidedAt: string;
+};
+
+/**
+ * WF-11's own "Segregation of duties screen": every blocked self-approval
+ * attempt (read from the audit log's `self_approval_blocked` entries - see
+ * `decide()`'s own write) plus every clean maker-checker pair (derived
+ * read-only from already-persisted application fields - `recommendation.by`
+ * vs. `reviewerId`/`decidedAt` - never its own audit-log write, since every
+ * decided application already records this; see design.md of
+ * `segregation-of-duties-screen`).
+ */
+export type SegregationOfDutiesView = {
+  blockedAttempts: BlockedSelfApproval[];
+  cleanPairs: CleanMakerCheckerPair[];
+};
+
 /**
  * Tenant-wide, not per-approver - there is no per-approver assignment field
  * on `ApplicationEntity` (unlike the officer's `assigneeId`), so these are
@@ -146,6 +190,9 @@ export type UploadDocumentResult =
 export type VerifyDocumentResult =
   | { ok: true; checklist: DocumentChecklistItem[] }
   | { ok: false; error: string };
+
+export type AnalyzeBankStatementResult =
+  { ok: true; analysis: BankStatementAnalysis } | { ok: false; error: string };
 
 export type PickApplicationResult = { ok: true } | { ok: false; error: string };
 
@@ -180,6 +227,7 @@ export type StaffApplicationDetail = {
   consents: { kind: ConsentKind; capturedAt: Date; termsVersion: string }[];
   history: ActivityEvent[];
   documents: DocumentChecklistItem[];
+  bankStatementAnalysis: BankStatementAnalysis | null;
 };
 
 /**
@@ -280,6 +328,7 @@ export class ApplicationsService {
     private readonly profiles: Repository<BorrowerProfileEntity>,
     private readonly dataSource: DataSource,
     private readonly tenantConfig: TenantConfigService,
+    private readonly auditLog: AuditLogService,
   ) {}
 
   async create(
@@ -633,6 +682,7 @@ export class ApplicationsService {
         profile?.stable ?? true,
         application.documents,
       ),
+      bankStatementAnalysis: application.bankStatementAnalysis,
     };
   }
 
@@ -691,6 +741,22 @@ export class ApplicationsService {
       throw new BadRequestException('Application is not awaiting a decision.');
     }
     if (recommendation.by === user.sub) {
+      // Best-effort, same as the guard's own permission_denied write: a
+      // broken audit write must never change the outcome of the refusal
+      // itself (no pass-through, no 500 in its place).
+      try {
+        await this.auditLog.record({
+          tenantId: user.tenantId,
+          action: 'self_approval_blocked',
+          actorId: user.sub,
+          actorEmail: user.email ?? 'unknown',
+          actorRole: user.role ?? 'unknown',
+          reason: 'segregation_of_duties',
+          detail: { applicationId: application.id },
+        });
+      } catch (err) {
+        this.logger.error('Audit log write failed', err as Error);
+      }
       return {
         ok: false,
         error:
@@ -700,14 +766,26 @@ export class ApplicationsService {
 
     if (dto.decision === 'approve') {
       const grade = application.decision.grade;
+      let authority: { approverAmountLimit: number; approverGrades: string[] };
+      try {
+        authority = await this.tenantConfig.get(user.tenantId);
+      } catch (err) {
+        this.logger.error(
+          'Application decision failed: store unreachable',
+          err as Error,
+        );
+        throw new ServiceUnavailableException(
+          'application_service_unavailable',
+        );
+      }
       if (
-        recommendation.amount > APPROVER_AUTHORITY.limit ||
+        recommendation.amount > authority.approverAmountLimit ||
         !grade ||
-        !APPROVER_AUTHORITY.grades.includes(grade)
+        !authority.approverGrades.includes(grade)
       ) {
         return {
           ok: false,
-          error: `This application is above your delegated authority (limit ${formatPeso(APPROVER_AUTHORITY.limit)}, grades ${APPROVER_AUTHORITY.grades.join('–')}). Route it to credit committee.`,
+          error: `This application is above your delegated authority (limit ${formatPeso(authority.approverAmountLimit)}, grades ${authority.approverGrades.join('–')}). Route it to credit committee.`,
         };
       }
       await this.applyDecision(application.id, recommendation.recommendedAt, {
@@ -809,6 +887,57 @@ export class ApplicationsService {
       overridesThisWeek,
       medianMinutesToDecide,
     };
+  }
+
+  /**
+   * WF-11's "Segregation of duties screen" - blocked attempts come from the
+   * audit log (`self_approval_blocked`, written by `decide()`); clean pairs
+   * are derived read-only from already-persisted application fields, never
+   * their own audit-log write (every decided application already records
+   * who recommended it and who decided it). Tenant-wide, newest first.
+   */
+  async segregationOfDuties(
+    tenantId: string,
+  ): Promise<SegregationOfDutiesView> {
+    let decidedApplications: ApplicationEntity[];
+    try {
+      decidedApplications = await this.applications.find({
+        where: {
+          tenantId,
+          decidedAt: Not(IsNull()),
+          reviewerId: Not(IsNull()),
+        },
+        order: { decidedAt: 'DESC' },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Segregation of duties read failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+
+    const auditEntries = await this.auditLog.list(tenantId);
+    const blockedAttempts: BlockedSelfApproval[] = auditEntries
+      .filter((e) => e.action === 'self_approval_blocked')
+      .map((e) => ({
+        applicationId: (e.detail['applicationId'] as string) ?? '',
+        actorId: e.actorId,
+        actorEmail: e.actorEmail,
+        at: e.createdAt,
+      }));
+
+    const cleanPairs: CleanMakerCheckerPair[] = decidedApplications
+      .filter((a) => a.recommendation && a.recommendation.by !== a.reviewerId)
+      .map((a) => ({
+        applicationId: a.id,
+        recommendedBy: a.recommendation!.by,
+        decidedBy: a.reviewerId!,
+        outcome: a.stage === 'Declined' ? 'Declined' : 'Offer',
+        decidedAt: a.decidedAt!.toISOString(),
+      }));
+
+    return { blockedAttempts, cleanPairs };
   }
 
   /**
@@ -1067,6 +1196,105 @@ export class ApplicationsService {
       ok: true,
       checklist: this.checklistFor(profile?.stable ?? true, updated),
     };
+  }
+
+  /**
+   * An officer uploads a bank statement against the active `ri1` info
+   * request and receives a simulated income/obligation analysis (DEC-3).
+   * Distinct from `uploadDocument()`: that method is keyed to the fixed
+   * per-product checklist (`requiredDocumentItems()`); this is keyed to
+   * `infoRequestItems`, the ad-hoc borrower-response request `requestInfo()`
+   * already writes. Never touches `decision` - the analysis lives in its
+   * own `bankStatementAnalysis` field, new evidence shown alongside the
+   * original (immutable) decision, not a retroactive edit of it. See
+   * design.md of `bank-statement-analysis`.
+   */
+  async analyzeBankStatement(
+    user: SessionUser,
+    applicationId: string,
+    dto: { fileName: string; sizeBytes: number; mimeType: string },
+  ): Promise<AnalyzeBankStatementResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Bank statement analysis failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    if (
+      application.stage !== 'Info requested' ||
+      !(application.infoRequestItems ?? []).includes(BANK_STATEMENT_ITEM_ID)
+    ) {
+      throw new BadRequestException(
+        'No bank statement is currently requested on this application.',
+      );
+    }
+    if (
+      !(ACCEPTED_DOCUMENT_TYPES as readonly string[]).includes(dto.mimeType)
+    ) {
+      return {
+        ok: false,
+        error: 'Upload a PDF, JPG, or PNG file.',
+      };
+    }
+    const limitBytes = DOCUMENT_SIZE_LIMIT_MB * 1024 * 1024;
+    if (dto.sizeBytes > limitBytes) {
+      return {
+        ok: false,
+        error: `This file is ${(dto.sizeBytes / (1024 * 1024)).toFixed(1)} MB. The limit is ${DOCUMENT_SIZE_LIMIT_MB} MB.`,
+      };
+    }
+    // Simulated virus scan - same stand-in as uploadDocument()'s; always
+    // resolves clean, synchronously, since no real scanner is wired up yet.
+    const analysis = simulateBankStatementAnalysis(
+      application.income,
+      application.obligations,
+      application.amount,
+    );
+    const written = await this.writeBankStatementAnalysis(
+      applicationId,
+      application.bankStatementAnalysis,
+      analysis,
+    );
+    if (!written) {
+      return {
+        ok: false,
+        error:
+          'This application’s analysis changed in the meantime. Reload and try again.',
+      };
+    }
+    return { ok: true, analysis };
+  }
+
+  /** Same optimistic-concurrency principle as `writeDocuments()`, pinned to `bank_statement_analysis` instead. */
+  private async writeBankStatementAnalysis(
+    applicationId: string,
+    prev: BankStatementAnalysis | null,
+    next: BankStatementAnalysis,
+  ): Promise<boolean> {
+    const qb = this.applications
+      .createQueryBuilder()
+      .update(ApplicationEntity)
+      .set({ bankStatementAnalysis: next })
+      .where('id = :id', { id: applicationId });
+    if (prev === null) {
+      qb.andWhere('bank_statement_analysis IS NULL');
+    } else {
+      qb.andWhere('bank_statement_analysis = CAST(:prev AS jsonb)', {
+        prev: JSON.stringify(prev),
+      });
+    }
+    const result = await qb.execute();
+    return result.affected === 1;
   }
 
   /**

@@ -1,4 +1,4 @@
-import type { DecisionRecord } from '@aim-ready/core';
+import type { BankStatementAnalysis, DecisionRecord } from '@aim-ready/core';
 import {
   Column,
   CreateDateColumn,
@@ -141,6 +141,15 @@ export class ApplicationEntity {
   /** Uploaded documents, keyed by `itemId` within the array. `null` until the first upload. */
   @Column({ type: 'jsonb', nullable: true })
   documents!: DocumentItem[] | null;
+
+  /**
+   * Simulated bank-statement analysis (DEC-3) - separate from `decision`,
+   * which stays immutable; this is new evidence gathered afterward, not a
+   * retroactive edit. `null` until a bank statement has been analyzed.
+   * See design.md of `bank-statement-analysis`.
+   */
+  @Column({ name: 'bank_statement_analysis', type: 'jsonb', nullable: true })
+  bankStatementAnalysis!: BankStatementAnalysis | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;

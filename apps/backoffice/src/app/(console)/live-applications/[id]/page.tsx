@@ -2,7 +2,7 @@
 
 import { Badge, Button, Card, Checkbox, ConfirmDialog, Input, NativeSelect, NativeSelectOption, Textarea, useToast, PageHeader } from "@aim-ready/ui"
 import { formatPeso, fromCentavos, toCentavos } from "@aim-ready/core"
-import { INFO_REQUEST_ITEMS, OVERRIDE_REASON_CODES, type StaffApplicationDetail } from "@aim-ready/contracts"
+import { BANK_STATEMENT_ITEM_ID, INFO_REQUEST_ITEMS, OVERRIDE_REASON_CODES, type StaffApplicationDetail } from "@aim-ready/contracts"
 import { useParams } from "next/navigation"
 import * as React from "react"
 
@@ -11,6 +11,7 @@ import { DECLINE_CODES } from "@/mock/constants"
 import { getSessionToken } from "@/mock/session"
 import { decodeSessionToken } from "@/lib/decode-session-token"
 import {
+  analyzeBankStatement,
   decideApplication,
   getApplication,
   previewApproval,
@@ -78,6 +79,9 @@ export default function LiveApplicationDetailPage() {
   const [uploadChoice, setUploadChoice] = React.useState<"" | "ok" | "type" | "size">("")
   const [uploadError, setUploadError] = React.useState("")
   const [documentBusy, setDocumentBusy] = React.useState<string | null>(null)
+  const [bankStatementChoice, setBankStatementChoice] = React.useState("")
+  const [bankStatementError, setBankStatementError] = React.useState("")
+  const [bankStatementBusy, setBankStatementBusy] = React.useState(false)
 
   const load = React.useCallback(async () => {
     const res = await getApplication(params.id)
@@ -307,6 +311,36 @@ export default function LiveApplicationDetailPage() {
     }
   }
 
+  const BANK_STATEMENT_CHOICES: Record<"ok" | "type" | "size", { fileName: string; sizeBytes: number; mimeType: string }> = {
+    ok: { fileName: "statement_3mo.pdf", sizeBytes: 3_800_000, mimeType: "application/pdf" },
+    type: { fileName: "statement.heic", sizeBytes: 2_900_000, mimeType: "image/heic" },
+    size: { fileName: "statement_scan.pdf", sizeBytes: 41 * 1024 * 1024, mimeType: "application/pdf" },
+  }
+
+  async function analyzeBankStatementSelected() {
+    if (!bankStatementChoice) {
+      setBankStatementError("Choose a file.")
+      return
+    }
+    setBankStatementError("")
+    setBankStatementBusy(true)
+    try {
+      const res = await analyzeBankStatement(
+        params.id,
+        BANK_STATEMENT_CHOICES[bankStatementChoice as "ok" | "type" | "size"],
+      )
+      if (!res.ok) {
+        setBankStatementError(res.error)
+        return
+      }
+      setBankStatementChoice("")
+      toast("Bank statement analyzed.")
+      await load()
+    } finally {
+      setBankStatementBusy(false)
+    }
+  }
+
   if (error) return <p role="alert">{error}</p>
   if (!data) return <p>Loading…</p>
 
@@ -317,6 +351,8 @@ export default function LiveApplicationDetailPage() {
   const canRequestInfo = role === "officer" && data.stage === "Review"
   const canResolveInfo = role === "officer" && data.stage === "Info requested"
   const canManageDocuments = role === "officer"
+  const bankStatementPending = data.stage === "Info requested" && (data.infoRequestItems ?? []).includes(BANK_STATEMENT_ITEM_ID)
+  const canAnalyzeBankStatement = role === "officer" && bankStatementPending
 
   return (
     <>
@@ -573,6 +609,37 @@ export default function LiveApplicationDetailPage() {
           </>
         )}
       </Card>
+      {(bankStatementPending || data.bankStatementAnalysis) && (
+        <Card>
+          <h2>Bank statement analysis</h2>
+          {data.bankStatementAnalysis ? (
+            <ul>
+              <li>Estimated monthly salary credit: {formatPeso(data.bankStatementAnalysis.estimatedMonthlySalaryCredit)}</li>
+              <li>Months of coverage: {data.bankStatementAnalysis.monthsOfCoverage}</li>
+              <li>Recurring obligations: {formatPeso(data.bankStatementAnalysis.recurringObligations)}</li>
+              <li>Average daily balance: {formatPeso(data.bankStatementAnalysis.averageDailyBalance)}</li>
+              <li>Returned items: {data.bankStatementAnalysis.returnedItemsCount}</li>
+              <li>Recommended amount: {formatPeso(data.bankStatementAnalysis.recommendedAmount)}</li>
+            </ul>
+          ) : canAnalyzeBankStatement ? (
+            <>
+              <p>A bank statement is requested. Upload it to run the analysis.</p>
+              <NativeSelect aria-label="Bank statement file" value={bankStatementChoice} onChange={(e) => setBankStatementChoice(e.target.value)}>
+                <NativeSelectOption value="">Select a file</NativeSelectOption>
+                <NativeSelectOption value="ok">statement_3mo.pdf · 3.8 MB</NativeSelectOption>
+                <NativeSelectOption value="type">statement.heic · 2.9 MB</NativeSelectOption>
+                <NativeSelectOption value="size">statement_scan.pdf · 41 MB</NativeSelectOption>
+              </NativeSelect>
+              {bankStatementError && <p role="alert">{bankStatementError}</p>}
+              <Button disabled={bankStatementBusy} onClick={() => analyzeBankStatementSelected()}>
+                Upload and analyze
+              </Button>
+            </>
+          ) : (
+            <p>A bank statement is requested.</p>
+          )}
+        </Card>
+      )}
       <Card>
         <h2>Consent records</h2>
         <table>

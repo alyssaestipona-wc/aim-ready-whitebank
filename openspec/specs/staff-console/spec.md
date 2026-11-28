@@ -236,6 +236,19 @@ The real SLA-watch screen SHALL show KPI tiles for the count of breached cases, 
 - **WHEN** the screen renders
 - **THEN** each KPI tile shows the real, current count for their tenant
 
+### Requirement: Real delegated-authority view
+The console SHALL offer a real (non-simulated) read-only view of the approver's current delegated-authority limit and allowed grades, reading from `apps/api`, distinct from the existing simulated `/config/matrix` screen (which keeps its own independent, richer multi-level matrix, unaffected by this requirement).
+
+#### Scenario: Permitted staff view the current delegated authority
+- **GIVEN** a signed-in approver, credit risk, or compliance staff member
+- **WHEN** they open the real delegated-authority view
+- **THEN** it shows the real, current amount limit and allowed grades for their tenant
+
+#### Scenario: A non-permitted staff user does not see the real delegated-authority view
+- **GIVEN** a staff user whose role is not approver, credit risk, or compliance
+- **WHEN** they open the console's navigation
+- **THEN** the real delegated-authority view route is not offered, and a direct request for it is refused
+
 ### Requirement: Real applications screen offers queue tabs and a Pick action
 The real applications list screen SHALL offer My queue, Team queue, and Unassigned tabs. The Unassigned tab SHALL offer a Pick action on each row, available only to the officer role.
 
@@ -544,3 +557,29 @@ The real application detail screen SHALL show the application's document checkli
 - **GIVEN** a staff user who is not an officer, viewing a real application's detail screen
 - **WHEN** the screen renders
 - **THEN** the checklist is shown but no upload or verify action is offered
+
+### Requirement: Real segregation of duties screen
+The console SHALL offer a real (non-simulated) segregation-of-duties screen, reading from `apps/api`, distinct from the existing simulated `/compliance/audit` screen. It SHALL be reachable only by the compliance role and SHALL list every real blocked self-approval attempt and every real clean maker-checker pair.
+
+#### Scenario: Compliance opens the real segregation-of-duties screen
+- **GIVEN** a signed-in compliance user
+- **WHEN** they open the real segregation-of-duties screen
+- **THEN** the screen shows real blocked attempts and real clean maker-checker pairs
+
+#### Scenario: A non-compliance user does not see the real segregation-of-duties screen
+- **GIVEN** a staff user who is not compliance
+- **WHEN** they open the console's navigation
+- **THEN** the real segregation-of-duties route is not offered, and a direct request for it is refused
+
+### Requirement: Real application detail shows bank statement analysis
+The real application detail screen SHALL offer an officer an upload action for a bank statement while the application is `Info requested` with "Bank statements, last 3 months" pending, and SHALL show the resulting simulated analysis (verified monthly salary credit, months of coverage, recurring obligations, average daily balance, returned-items count, and a recommended amount) once it has run, visible before the officer recommends a decision.
+
+#### Scenario: Officer uploads a bank statement and sees the analysis
+- **GIVEN** an officer viewing a real application in `Info requested` with a bank statement pending
+- **WHEN** they upload a valid bank statement file
+- **THEN** the analysis renders on the same screen without navigating away
+
+#### Scenario: A non-officer does not see the upload action
+- **GIVEN** a staff user who is not an officer, viewing the same application
+- **WHEN** the screen renders
+- **THEN** no bank-statement upload action is offered

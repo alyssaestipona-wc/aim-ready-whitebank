@@ -8,11 +8,11 @@ export type AccessRole = "branch" | "officer" | "approver" | "ops" | "risk" | "c
 export type SessionRole = AccessRole | "opssup"
 
 export type RouteKey =
-  | "queues" | "sla" | "live-sla" | "approvals" | "live-approvals"
+  | "queues" | "sla" | "live-sla" | "approvals" | "live-approvals" | "live-matrix"
   | "apps" | "new-app" | "intake" | "live-apps"
   | "signing" | "booking" | "disbursements" | "exceptions"
   | "dash-funnel" | "dash-sla" | "dash-decision" | "dash-reg"
-  | "audit" | "consent" | "aml" | "related" | "governance"
+  | "audit" | "consent" | "aml" | "related" | "governance" | "live-segregation"
   | "products" | "workflows" | "matrix" | "templates" | "notifications" | "decisioning" | "models" | "integrations" | "users" | "tenant"
 
 export type NavItem = { key: RouteKey; label: string; path: string; roles: AccessRole[] }
@@ -30,6 +30,7 @@ export const NAV: NavGroup[] = [
       { key: "live-sla", label: "Real SLA watch", path: "/live-sla", roles: W },
       { key: "approvals", label: "Approvals", path: "/approvals", roles: ["approver", "compliance"] },
       { key: "live-approvals", label: "Real approvals", path: "/live-approvals", roles: ["approver"] },
+      { key: "live-matrix", label: "Real delegated authority", path: "/live-matrix", roles: ["approver", "risk", "compliance"] },
     ],
   },
   {
@@ -67,6 +68,7 @@ export const NAV: NavGroup[] = [
       { key: "aml", label: "AML escalations", path: "/compliance/aml", roles: ["compliance"] },
       { key: "related", label: "Related-party lending", path: "/compliance/related", roles: ["compliance"] },
       { key: "governance", label: "Model governance", path: "/compliance/governance", roles: ["compliance", "risk"] },
+      { key: "live-segregation", label: "Segregation of duties", path: "/live-segregation", roles: ["compliance"] },
     ],
   },
   {

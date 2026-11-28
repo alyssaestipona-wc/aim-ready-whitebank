@@ -232,6 +232,17 @@ export const documentChecklistItemSchema = z.object({
 })
 export type DocumentChecklistItem = z.infer<typeof documentChecklistItemSchema>
 
+/** Simulated (DEC-3) - separate from `decision`, which stays immutable. See design.md of `bank-statement-analysis`. */
+export const bankStatementAnalysisSchema = z.object({
+  estimatedMonthlySalaryCredit: z.number().int(),
+  monthsOfCoverage: z.number().int(),
+  recurringObligations: z.number().int(),
+  averageDailyBalance: z.number().int(),
+  returnedItemsCount: z.number().int(),
+  recommendedAmount: z.number().int(),
+})
+export type BankStatementAnalysis = z.infer<typeof bankStatementAnalysisSchema>
+
 export const staffApplicationDetailSchema = z.object({
   id: z.string().min(1),
   tenantId: z.string().min(1),
@@ -261,6 +272,7 @@ export const staffApplicationDetailSchema = z.object({
   })),
   history: z.array(activityEventSchema),
   documents: z.array(documentChecklistItemSchema),
+  bankStatementAnalysis: bankStatementAnalysisSchema.nullable(),
 })
 export type StaffApplicationDetail = z.infer<typeof staffApplicationDetailSchema>
 
@@ -349,6 +361,28 @@ export const approvePreviewResponseSchema = z.union([
 ])
 export type ApprovePreviewResponse = z.infer<typeof approvePreviewResponseSchema>
 
+/** WF-11's "Segregation of duties screen": blocked self-approval attempts (from the audit log) plus every clean maker-checker pair (derived from already-decided applications). */
+export const segregationOfDutiesResponseSchema = z.object({
+  blockedAttempts: z.array(
+    z.object({
+      applicationId: z.string().min(1),
+      actorId: z.string().min(1),
+      actorEmail: z.string().min(1),
+      at: z.string().min(1),
+    }),
+  ),
+  cleanPairs: z.array(
+    z.object({
+      applicationId: z.string().min(1),
+      recommendedBy: z.string().min(1),
+      decidedBy: z.string().min(1),
+      outcome: z.enum(['Offer', 'Declined']),
+      decidedAt: z.string().min(1),
+    }),
+  ),
+})
+export type SegregationOfDutiesResponse = z.infer<typeof segregationOfDutiesResponseSchema>
+
 export const uploadDocumentRequestSchema = z.object({
   itemId: z.string().min(1),
   fileName: z.string().min(1),
@@ -369,17 +403,43 @@ export const verifyDocumentResponseSchema = z.union([
 ])
 export type VerifyDocumentResponse = z.infer<typeof verifyDocumentResponseSchema>
 
+const gradeSchema = z.enum(["A", "B", "C", "D", "E"])
+
+export const analyzeBankStatementRequestSchema = z.object({
+  fileName: z.string().min(1),
+  sizeBytes: z.number().int().positive(),
+  mimeType: z.string().min(1),
+})
+export type AnalyzeBankStatementRequest = z.infer<typeof analyzeBankStatementRequestSchema>
+
+export const analyzeBankStatementResponseSchema = z.union([
+  z.object({ ok: z.literal(true), analysis: bankStatementAnalysisSchema }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type AnalyzeBankStatementResponse = z.infer<typeof analyzeBankStatementResponseSchema>
+
 export const tenantConfigResponseSchema = z.object({
   killSwitch: z.boolean(),
   bureauDown: z.boolean(),
+  approverAmountLimit: z.number().int().positive(),
+  approverGrades: z.array(gradeSchema).min(1),
 })
 export type TenantConfigResponse = z.infer<typeof tenantConfigResponseSchema>
 
 export const updateTenantConfigRequestSchema = z.object({
   killSwitch: z.boolean().optional(),
   bureauDown: z.boolean().optional(),
+  approverAmountLimit: z.number().int().positive().optional(),
+  approverGrades: z.array(gradeSchema).min(1).optional(),
 })
 export type UpdateTenantConfigRequest = z.infer<typeof updateTenantConfigRequestSchema>
+
+/** A real, read-only view of the approver's current delegated authority - see `configurable-approval-matrix`. */
+export const approvalAuthorityResponseSchema = z.object({
+  approverAmountLimit: z.number().int().positive(),
+  approverGrades: z.array(gradeSchema).min(1),
+})
+export type ApprovalAuthorityResponse = z.infer<typeof approvalAuthorityResponseSchema>
 
 /**
  * The one seeded checklist for requesting information from a borrower -
@@ -395,6 +455,9 @@ export const INFO_REQUEST_ITEMS = [
   ["ri3", "Latest income tax return"],
 ] as const
 export const INFO_REQUEST_ITEM_IDS = INFO_REQUEST_ITEMS.map(([id]) => id)
+
+/** The one info-request item `bank-statement-analysis` triggers a simulated analysis for. */
+export const BANK_STATEMENT_ITEM_ID = "ri1"
 
 /**
  * The seeded, fixed reason-code list for an officer's recommendation that

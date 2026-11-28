@@ -17,6 +17,7 @@ import type { RequestWithSession } from '../auth/guards/session-role.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import {
   ApplicationsService,
+  type AnalyzeBankStatementResult,
   type ApprovalsSummary,
   type ApprovePreviewResult,
   type BorrowerApplicationListItem,
@@ -26,6 +27,7 @@ import {
   type RequestInfoResult,
   type ResolveInfoResult,
   type ReturnToOfficerResult,
+  type SegregationOfDutiesView,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
   type UploadDocumentResult,
@@ -38,6 +40,7 @@ import { DecideApplicationDto } from './dto/decide-application.dto';
 import { RequestInfoDto } from './dto/request-info.dto';
 import { RecommendApplicationDto } from './dto/recommend-application.dto';
 import { UploadDocumentDto } from './dto/upload-document.dto';
+import { AnalyzeBankStatementDto } from './dto/analyze-bank-statement.dto';
 
 const STAFF_ROLES = [
   'branch',
@@ -103,6 +106,16 @@ export class ApplicationsController {
     });
   }
 
+  // Declared before `GET /:id` for the same reason as `mine` above.
+  @Get('segregation-of-duties')
+  @Roles('compliance')
+  segregationOfDuties(
+    @Req() req: RequestWithSession,
+  ): Promise<SegregationOfDutiesView> {
+    const user = req.user!;
+    return this.applications.segregationOfDuties(user.tenantId);
+  }
+
   @Get(':id')
   @Roles(...STAFF_ROLES)
   detail(
@@ -123,7 +136,12 @@ export class ApplicationsController {
   ): Promise<DecideApplicationResult> {
     const user = req.user!;
     return this.applications.decide(
-      { sub: user.sub, tenantId: user.tenantId },
+      {
+        sub: user.sub,
+        tenantId: user.tenantId,
+        email: user.email,
+        role: user.role,
+      },
       id,
       dto,
     );
@@ -261,6 +279,22 @@ export class ApplicationsController {
       { sub: user.sub, tenantId: user.tenantId },
       id,
       itemId,
+    );
+  }
+
+  @Post(':id/analyze-bank-statement')
+  @Roles('officer')
+  @HttpCode(200)
+  analyzeBankStatement(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+    @Body() dto: AnalyzeBankStatementDto,
+  ): Promise<AnalyzeBankStatementResult> {
+    const user = req.user!;
+    return this.applications.analyzeBankStatement(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
+      dto,
     );
   }
 

@@ -18,6 +18,10 @@ describe('TenantConfigService (integration)', () => {
   let service: TenantConfigService;
 
   const TENANT_ID = 'kalinaw';
+  const DEFAULT_AUTHORITY = {
+    approverAmountLimit: 100_000_000,
+    approverGrades: ['A', 'B', 'C'],
+  };
 
   beforeAll(async () => {
     dataSource = new DataSource({
@@ -42,7 +46,7 @@ describe('TenantConfigService (integration)', () => {
   beforeEach(async () => {
     await repo.update(
       { tenantId: TENANT_ID },
-      { killSwitch: false, bureauDown: false },
+      { killSwitch: false, bureauDown: false, ...DEFAULT_AUTHORITY },
     );
   });
 
@@ -50,6 +54,7 @@ describe('TenantConfigService (integration)', () => {
     await expect(service.get(TENANT_ID)).resolves.toEqual({
       killSwitch: false,
       bureauDown: false,
+      ...DEFAULT_AUTHORITY,
     });
   });
 
@@ -58,6 +63,7 @@ describe('TenantConfigService (integration)', () => {
     await expect(service.get(TENANT_ID)).resolves.toEqual({
       killSwitch: true,
       bureauDown: false,
+      ...DEFAULT_AUTHORITY,
     });
   });
 
@@ -67,6 +73,20 @@ describe('TenantConfigService (integration)', () => {
     await expect(service.get(TENANT_ID)).resolves.toEqual({
       killSwitch: true,
       bureauDown: true,
+      ...DEFAULT_AUTHORITY,
+    });
+  });
+
+  it('set() then get() reflects a changed delegated-authority limit and grades', async () => {
+    await service.set(TENANT_ID, {
+      approverAmountLimit: 200_000_000,
+      approverGrades: ['A', 'B'],
+    });
+    await expect(service.get(TENANT_ID)).resolves.toEqual({
+      killSwitch: false,
+      bureauDown: false,
+      approverAmountLimit: 200_000_000,
+      approverGrades: ['A', 'B'],
     });
   });
 

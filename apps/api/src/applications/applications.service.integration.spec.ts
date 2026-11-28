@@ -8,6 +8,8 @@ import { DataSource, Repository } from 'typeorm';
 import { disclosure } from '@aim-ready/core';
 
 import { UserEntity } from '../users/user.entity';
+import { AuditLogEntity } from '../audit-log/audit-log.entity';
+import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigEntity } from '../tenant-config/tenant-config.entity';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
@@ -16,7 +18,6 @@ import { ConsentEntity } from './consent.entity';
 import { ApplicationsService } from './applications.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import {
-  APPROVER_AUTHORITY,
   DECLINE_REASON_CODES,
   GRADE_RATE,
   INFO_REQUEST_ITEM_IDS,
@@ -40,10 +41,19 @@ describe('ApplicationsService (integration)', () => {
   let users: Repository<UserEntity>;
   let tenantConfigRepo: Repository<TenantConfigEntity>;
   let tenantConfig: TenantConfigService;
+  let auditLogRepo: Repository<AuditLogEntity>;
+  let auditLog: AuditLogService;
   let service: ApplicationsService;
 
   const TENANT_ID = 'kalinaw';
   let borrowerId: string;
+
+  // Mirrors the seeded default `tenant_config` row - see
+  // `configurable-approval-matrix`'s migration.
+  const DEFAULT_APPROVER_AUTHORITY = {
+    limit: 100_000_000,
+    grades: ['A', 'B', 'C'],
+  };
 
   const validDto = (
     over: Partial<CreateApplicationDto> = {},
@@ -74,6 +84,7 @@ describe('ApplicationsService (integration)', () => {
         ConsentEntity,
         BorrowerProfileEntity,
         TenantConfigEntity,
+        AuditLogEntity,
       ],
       synchronize: false,
     });
@@ -84,12 +95,15 @@ describe('ApplicationsService (integration)', () => {
     users = dataSource.getRepository(UserEntity);
     tenantConfigRepo = dataSource.getRepository(TenantConfigEntity);
     tenantConfig = new TenantConfigService(tenantConfigRepo);
+    auditLogRepo = dataSource.getRepository(AuditLogEntity);
+    auditLog = new AuditLogService(auditLogRepo);
     service = new ApplicationsService(
       applications,
       consents,
       profiles,
       dataSource,
       tenantConfig,
+      auditLog,
     );
   });
 
@@ -137,10 +151,16 @@ describe('ApplicationsService (integration)', () => {
     );
     borrowerId = user.id;
     // Reset the shared tenant_config row, since DEC-7's kill-switch/bureau-
-    // down tests toggle it and must never leak into an unrelated test.
+    // down tests and configurable-approval-matrix's own tests mutate it and
+    // must never leak into an unrelated test.
     await tenantConfigRepo.update(
       { tenantId: TENANT_ID },
-      { killSwitch: false, bureauDown: false },
+      {
+        killSwitch: false,
+        bureauDown: false,
+        approverAmountLimit: DEFAULT_APPROVER_AUTHORITY.limit,
+        approverGrades: DEFAULT_APPROVER_AUTHORITY.grades,
+      },
     );
     await profiles.save(
       profiles.create({
@@ -417,6 +437,7 @@ describe('ApplicationsService (integration)', () => {
       brokenProfiles,
       dataSource,
       tenantConfig,
+      auditLog,
     );
     await expect(
       brokenService.create(user(), validDto()),
@@ -555,6 +576,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.findAllForTenant(user(), {}),
@@ -571,6 +593,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.findOneForTenant(
@@ -859,7 +882,7 @@ describe('ApplicationsService (integration)', () => {
     it('refuses to approve above the amount limit, leaving the application in Approval', async () => {
       const app = await recommended(
         {},
-        { amount: APPROVER_AUTHORITY.limit + 1 },
+        { amount: DEFAULT_APPROVER_AUTHORITY.limit + 1 },
       );
       const result = await service.decide(user(), app.id, {
         decision: 'approve',
@@ -868,6 +891,25 @@ describe('ApplicationsService (integration)', () => {
       const stored = await applications.findOne({ where: { id: app.id } });
       expect(stored?.stage).toBe('Approval');
       expect(stored?.reviewerId).toBeNull();
+    });
+
+    it('raising the tenant-configured limit immediately allows a previously-refused amount', async () => {
+      const app = await recommended(
+        {},
+        { amount: DEFAULT_APPROVER_AUTHORITY.limit + 1 },
+      );
+      const refused = await service.decide(user(), app.id, {
+        decision: 'approve',
+      });
+      expect(refused.ok).toBe(false);
+
+      await tenantConfig.set(TENANT_ID, {
+        approverAmountLimit: DEFAULT_APPROVER_AUTHORITY.limit + 1,
+      });
+      const approved = await service.decide(user(), app.id, {
+        decision: 'approve',
+      });
+      expect(approved.ok).toBe(true);
     });
 
     it('refuses to approve a grade outside the allowed grades', async () => {
@@ -893,7 +935,10 @@ describe('ApplicationsService (integration)', () => {
     });
 
     it('approves exactly at the amount limit (inclusive boundary)', async () => {
-      const app = await recommended({}, { amount: APPROVER_AUTHORITY.limit });
+      const app = await recommended(
+        {},
+        { amount: DEFAULT_APPROVER_AUTHORITY.limit },
+      );
       const result = await service.decide(user(), app.id, {
         decision: 'approve',
       });
@@ -930,11 +975,13 @@ describe('ApplicationsService (integration)', () => {
       );
     });
 
-    it('refuses to approve own recommendation (segregation of duties)', async () => {
+    it('refuses to approve own recommendation (segregation of duties), and audit-logs the blocked attempt', async () => {
       const app = await recommended({}, { by: borrowerId });
-      const result = await service.decide(user(), app.id, {
-        decision: 'approve',
-      });
+      const result = await service.decide(
+        { ...user(), email: 'approver@kalinawbank.ph', role: 'approver' },
+        app.id,
+        { decision: 'approve' },
+      );
       expect(result).toEqual({
         ok: false,
         error:
@@ -942,6 +989,16 @@ describe('ApplicationsService (integration)', () => {
       });
       const stored = await applications.findOne({ where: { id: app.id } });
       expect(stored?.stage).toBe('Approval');
+
+      const entries = await auditLog.list(TENANT_ID);
+      const blocked = entries.find((e) => e.action === 'self_approval_blocked');
+      expect(blocked).toMatchObject({
+        actorId: borrowerId,
+        actorEmail: 'approver@kalinawbank.ph',
+        actorRole: 'approver',
+        reason: 'segregation_of_duties',
+        detail: { applicationId: app.id },
+      });
     });
 
     it('refuses a second, concurrent decide on the same application', async () => {
@@ -1042,6 +1099,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.decide(user(), '11111111-1111-1111-1111-111111111111', {
@@ -1238,6 +1296,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.recommend(
@@ -1454,6 +1513,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.approvalsSummary(user()),
@@ -1590,6 +1650,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.previewApproval(
@@ -1761,6 +1822,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.disclosureForBorrower(
@@ -1953,6 +2015,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.uploadDocument(
@@ -2048,12 +2111,312 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.verifyDocument(
           user(),
           '11111111-1111-1111-1111-111111111111',
           'gov-id',
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('segregationOfDuties', () => {
+    const RECOMMENDER_ID = '55555555-5555-5555-5555-555555555555';
+
+    const recommended = (recOver: Partial<Recommendation> = {}) =>
+      applications.save(
+        applications.create({
+          tenantId: TENANT_ID,
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          stage: 'Approval' as const,
+          decision: { outcome: 'refer', grade: 'A' } as never,
+          recommendation: {
+            by: RECOMMENDER_ID,
+            decision: 'approve',
+            amount: 15_000_000,
+            tenor: 24,
+            reasonCode: null,
+            overrideLevel: null,
+            note: null,
+            recommendedAt: new Date().toISOString(),
+            ...recOver,
+          },
+        }),
+      );
+
+    it('returns empty arrays for a tenant with no decisions or blocked attempts', async () => {
+      // A tenant id with no activity anywhere, not the shared TENANT_ID this
+      // file's other describe blocks also write to.
+      const result = await service.segregationOfDuties(
+        `no-activity-${Date.now()}`,
+      );
+      expect(result).toEqual({ blockedAttempts: [], cleanPairs: [] });
+    });
+
+    it('lists a clean maker-checker pair for a normal decision', async () => {
+      const app = await recommended();
+      const decideResult = await service.decide(user(), app.id, {
+        decision: 'approve',
+      });
+      expect(decideResult.ok).toBe(true);
+
+      const result = await service.segregationOfDuties(TENANT_ID);
+      expect(result.cleanPairs).toContainEqual(
+        expect.objectContaining({
+          applicationId: app.id,
+          recommendedBy: RECOMMENDER_ID,
+          decidedBy: borrowerId,
+          outcome: 'Offer',
+        }),
+      );
+    });
+
+    it('lists a blocked self-approval attempt', async () => {
+      const app = await recommended({ by: borrowerId });
+      const decideResult = await service.decide(
+        { ...user(), email: 'approver@kalinawbank.ph', role: 'approver' },
+        app.id,
+        { decision: 'approve' },
+      );
+      expect(decideResult.ok).toBe(false);
+
+      const result = await service.segregationOfDuties(TENANT_ID);
+      expect(result.blockedAttempts).toContainEqual(
+        expect.objectContaining({
+          applicationId: app.id,
+          actorId: borrowerId,
+          actorEmail: 'approver@kalinawbank.ph',
+        }),
+      );
+    });
+
+    it("never includes another tenant's decided applications", async () => {
+      await applications.save(
+        applications.create({
+          tenantId: 'another-tenant',
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          stage: 'Offer' as const,
+          decision: { outcome: 'refer', grade: 'A' } as never,
+          reviewerId: borrowerId,
+          decidedAt: new Date(),
+          recommendation: {
+            by: RECOMMENDER_ID,
+            decision: 'approve',
+            amount: 15_000_000,
+            tenor: 24,
+            reasonCode: null,
+            overrideLevel: null,
+            note: null,
+            recommendedAt: new Date().toISOString(),
+          },
+        }),
+      );
+      const result = await service.segregationOfDuties(TENANT_ID);
+      expect(result.cleanPairs).toEqual([]);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        find: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        dataSource,
+        tenantConfig,
+        auditLog,
+      );
+      await expect(
+        brokenService.segregationOfDuties(TENANT_ID),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('analyzeBankStatement', () => {
+    const pendingBankStatement = (over: Partial<ApplicationEntity> = {}) =>
+      applications.save(
+        applications.create({
+          tenantId: TENANT_ID,
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          stage: 'Info requested' as const,
+          infoRequestItems: ['ri1'],
+          infoRequestMessage: 'Please upload your bank statements.',
+          decision: { outcome: 'refer', grade: 'A' } as never,
+          ...over,
+        }),
+      );
+
+    it('runs the simulated analysis and writes it, leaving decision unchanged', async () => {
+      const app = await pendingBankStatement();
+      const res = await service.analyzeBankStatement(user(), app.id, {
+        fileName: 'statement.pdf',
+        sizeBytes: 1_000_000,
+        mimeType: 'application/pdf',
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error('expected success');
+      expect(res.analysis.estimatedMonthlySalaryCredit).toBe(
+        Math.round(6_800_000 * 0.92),
+      );
+      expect(res.analysis.monthsOfCoverage).toBe(3);
+      expect(res.analysis.recommendedAmount).toBeLessThanOrEqual(15_000_000);
+      const stored = await applications.findOne({ where: { id: app.id } });
+      expect(stored?.bankStatementAnalysis).toEqual(res.analysis);
+      expect(stored?.decision).toEqual(app.decision);
+    });
+
+    it('refuses when no bank statement is currently requested', async () => {
+      const app = await pendingBankStatement({ infoRequestItems: ['ri2'] });
+      await expect(
+        service.analyzeBankStatement(user(), app.id, {
+          fileName: 'statement.pdf',
+          sizeBytes: 1_000_000,
+          mimeType: 'application/pdf',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses when the application is not Info requested at all', async () => {
+      const app = await pendingBankStatement({
+        stage: 'Review' as const,
+        infoRequestItems: null,
+      });
+      await expect(
+        service.analyzeBankStatement(user(), app.id, {
+          fileName: 'statement.pdf',
+          sizeBytes: 1_000_000,
+          mimeType: 'application/pdf',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses an unsupported file type, leaving any prior analysis unchanged', async () => {
+      const app = await pendingBankStatement();
+      const res = await service.analyzeBankStatement(user(), app.id, {
+        fileName: 'statement.heic',
+        sizeBytes: 1_000_000,
+        mimeType: 'image/heic',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'Upload a PDF, JPG, or PNG file.',
+      });
+      const stored = await applications.findOne({ where: { id: app.id } });
+      expect(stored?.bankStatementAnalysis).toBeNull();
+    });
+
+    it('refuses an oversized file, stating the limit and the actual size', async () => {
+      const app = await pendingBankStatement();
+      const res = await service.analyzeBankStatement(user(), app.id, {
+        fileName: 'statement.pdf',
+        sizeBytes: 41 * 1024 * 1024,
+        mimeType: 'application/pdf',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'This file is 41.0 MB. The limit is 10 MB.',
+      });
+    });
+
+    it('rejects a write based on a stale analysis read (concurrency guard)', async () => {
+      const app = await pendingBankStatement();
+      const staleSnapshot =
+        (await applications.findOne({ where: { id: app.id } }))
+          ?.bankStatementAnalysis ?? null;
+
+      const firstRun = await service.analyzeBankStatement(user(), app.id, {
+        fileName: 'statement.pdf',
+        sizeBytes: 1_000_000,
+        mimeType: 'application/pdf',
+      });
+      expect(firstRun.ok).toBe(true);
+
+      const staleWriteQb = applications
+        .createQueryBuilder()
+        .update(ApplicationEntity)
+        .set({
+          bankStatementAnalysis: {
+            estimatedMonthlySalaryCredit: 1,
+            monthsOfCoverage: 3,
+            recurringObligations: 1,
+            averageDailyBalance: 1,
+            returnedItemsCount: 0,
+            recommendedAmount: 1,
+          },
+        })
+        .where('id = :id', { id: app.id });
+      if (staleSnapshot === null) {
+        staleWriteQb.andWhere('bank_statement_analysis IS NULL');
+      } else {
+        staleWriteQb.andWhere(
+          'bank_statement_analysis = CAST(:prev AS jsonb)',
+          {
+            prev: JSON.stringify(staleSnapshot),
+          },
+        );
+      }
+      const staleResult = await staleWriteQb.execute();
+      expect(staleResult.affected).toBe(0);
+    });
+
+    it("refuses another tenant's application the same way as a missing one", async () => {
+      const app = await pendingBankStatement();
+      await expect(
+        service.analyzeBankStatement(
+          { sub: borrowerId, tenantId: 'another-tenant' },
+          app.id,
+          {
+            fileName: 'statement.pdf',
+            sizeBytes: 1_000_000,
+            mimeType: 'application/pdf',
+          },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        dataSource,
+        tenantConfig,
+        auditLog,
+      );
+      await expect(
+        brokenService.analyzeBankStatement(
+          user(),
+          '11111111-1111-1111-1111-111111111111',
+          {
+            fileName: 'statement.pdf',
+            sizeBytes: 1_000_000,
+            mimeType: 'application/pdf',
+          },
         ),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
@@ -2150,6 +2513,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.findMineForBorrower(user()),
@@ -2280,6 +2644,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.pick(user(), '11111111-1111-1111-1111-111111111111'),
@@ -2420,6 +2785,7 @@ describe('ApplicationsService (integration)', () => {
         profiles,
         dataSource,
         tenantConfig,
+        auditLog,
       );
       await expect(
         brokenService.requestInfo(

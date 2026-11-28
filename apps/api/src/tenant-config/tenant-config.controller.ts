@@ -8,6 +8,11 @@ import {
 } from './tenant-config.service';
 import { UpdateTenantConfigDto } from './dto/update-tenant-config.dto';
 
+export type ApprovalAuthority = {
+  approverAmountLimit: number;
+  approverGrades: string[];
+};
+
 @Controller('tenant-config')
 @Roles('admin')
 export class TenantConfigController {
@@ -17,6 +22,25 @@ export class TenantConfigController {
   get(@Req() req: RequestWithSession): Promise<TenantConfig> {
     const user = req.user!;
     return this.tenantConfig.get(user.tenantId);
+  }
+
+  /**
+   * Narrower than `GET /tenant-config` (no `killSwitch`/`bureauDown`) -
+   * staff who work approvals need to see the delegated-authority limit,
+   * not the whole admin-only tenant-config surface. See WF-8 of
+   * `configurable-approval-matrix`.
+   */
+  @Get('approval-authority')
+  @Roles('approver', 'risk', 'compliance')
+  async getApprovalAuthority(
+    @Req() req: RequestWithSession,
+  ): Promise<ApprovalAuthority> {
+    const user = req.user!;
+    const cfg = await this.tenantConfig.get(user.tenantId);
+    return {
+      approverAmountLimit: cfg.approverAmountLimit,
+      approverGrades: cfg.approverGrades,
+    };
   }
 
   @Patch()

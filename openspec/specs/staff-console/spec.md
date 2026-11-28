@@ -149,7 +149,7 @@ A case page SHALL show:
 - **THEN** a dialog shows a rendered preview with file name, version and who added it; missing documents are not clickable
 
 ### Requirement: Real applications list and detail
-The console SHALL offer an Applications screen reading real application data from `apps/api` (not the simulated store): a list (id, product, amount, tenor, stage, decision outcome and grade) and a detail view (full decision summary and the three consent records). This screen is distinct from the console's existing simulated work queues and case-detail screen, which continue to show simulated cases unaffected by this requirement.
+The console SHALL offer an Applications screen reading real application data from `apps/api` (not the simulated store): a list (id, product, amount, tenor, stage, decision outcome and grade) and a detail view (full decision summary, the three consent records, and a newest-first activity history). This screen is distinct from the console's existing simulated work queues and case-detail screen, which continue to show simulated cases unaffected by this requirement.
 
 #### Scenario: Staff opens the real applications list
 - **GIVEN** a signed-in staff user with permission to view applications
@@ -160,6 +160,11 @@ The console SHALL offer an Applications screen reading real application data fro
 - **GIVEN** a real application in the staff user's tenant
 - **WHEN** they open its detail view
 - **THEN** they see its decision summary (score, grade, rule results, reasons, rule-set and model versions) and its three consent records
+
+#### Scenario: Staff sees the activity history on the detail screen
+- **GIVEN** a real application with a submission, a recommendation and a decision
+- **WHEN** a staff user opens its detail view
+- **THEN** an activity-history section lists those events newest first, each with who did it and when
 
 ### Requirement: Real application detail offers approve/decline to the approver
 The real application detail screen SHALL offer Approve, Decline, and Return to officer actions to a signed-in approver, visible only while the application is in the `Approval` stage and shows its officer's recommendation. Declining SHALL require choosing a reason code from the fixed seeded list before it can be sent. Approving SHALL be refused, with an inline message, when the signed-in approver made the recommendation. Approving SHALL show the real monthly repayment and require explicit confirmation before the decision is sent.

@@ -211,6 +211,19 @@ export const aiRecommendationSchema = z.object({
 })
 export type AiRecommendationShape = z.infer<typeof aiRecommendationSchema>
 
+/**
+ * A synthesized point on an application's timeline - never a true
+ * immutable event log. An action whose fields were since overwritten or
+ * cleared by a later action (e.g. a pick once recommended, a resolved
+ * information request, a superseded recommendation) will not appear.
+ */
+export const activityEventSchema = z.object({
+  at: z.string().min(1),
+  what: z.string().min(1),
+  who: z.string().min(1).nullable(),
+})
+export type ActivityEvent = z.infer<typeof activityEventSchema>
+
 /** `decision` is `z.unknown()` for the same ADR-0002 reason as `createApplicationSuccessSchema`. */
 export const staffApplicationDetailSchema = z.object({
   id: z.string().min(1),
@@ -239,6 +252,7 @@ export const staffApplicationDetailSchema = z.object({
     capturedAt: z.string().min(1),
     termsVersion: z.string().min(1),
   })),
+  history: z.array(activityEventSchema),
 })
 export type StaffApplicationDetail = z.infer<typeof staffApplicationDetailSchema>
 

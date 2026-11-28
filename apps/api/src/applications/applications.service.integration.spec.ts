@@ -560,6 +560,227 @@ describe('ApplicationsService (integration)', () => {
     });
   });
 
+  describe('activity history', () => {
+    const OFFICER_ID = '66666666-6666-6666-6666-666666666666';
+    const APPROVER_ID = '77777777-7777-7777-7777-777777777777';
+
+    it('shows only submission and consents for a freshly submitted application', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const detail = await service.findOneForTenant(
+        TENANT_ID,
+        result.applicationId,
+      );
+      expect(detail.history).toHaveLength(4); // submission + 3 consents
+      expect(
+        detail.history.find((h) => h.what === 'Application submitted'),
+      ).toMatchObject({ who: borrowerId });
+      // Newest first: every later event's `at` is >= the next one's.
+      for (let i = 0; i < detail.history.length - 1; i++) {
+        expect(detail.history[i].at.getTime()).toBeGreaterThanOrEqual(
+          detail.history[i + 1].at.getTime(),
+        );
+      }
+    });
+
+    it('shows the pick event only before the case is recommended - recommend() clears the assignment', async () => {
+      const result = await service.create(
+        user(),
+        validDto({ amount: 25_000_000 }), // routes to refer, so it reaches Review
+      );
+      if (!result.ok) throw new Error('expected success');
+      const id = result.applicationId;
+
+      const pickResult = await service.pick(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+      );
+      if (!pickResult.ok) throw new Error('expected pick to succeed');
+
+      const pickedDetail = await service.findOneForTenant(TENANT_ID, id);
+      expect(
+        pickedDetail.history.find((h) => h.what === 'Picked for review'),
+      ).toMatchObject({ who: OFFICER_ID });
+
+      const recResult = await service.recommend(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+        {
+          decision: 'approve',
+          tenor: 24,
+          reasonCode: OVERRIDE_REASON_CODES[0],
+        },
+      );
+      if (!recResult.ok)
+        throw new Error('expected recommend to succeed: ' + recResult.error);
+
+      const recommendedDetail = await service.findOneForTenant(TENANT_ID, id);
+      // recommend() clears assigneeId/assignedAt moving the case into the
+      // approver's shared pool - the pick event is gone, the named limitation.
+      expect(
+        recommendedDetail.history.find((h) => h.what === 'Picked for review'),
+      ).toBeUndefined();
+    });
+
+    it('lists submission, recommendation and decision newest-first for a fully decided application', async () => {
+      const result = await service.create(
+        user(),
+        validDto({ amount: 25_000_000 }), // routes to refer, so it reaches Review
+      );
+      if (!result.ok) throw new Error('expected success');
+      const id = result.applicationId;
+
+      const pickResult = await service.pick(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+      );
+      if (!pickResult.ok) throw new Error('expected pick to succeed');
+      const recResult = await service.recommend(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+        {
+          decision: 'approve',
+          tenor: 24,
+          reasonCode: OVERRIDE_REASON_CODES[0],
+        },
+      );
+      if (!recResult.ok)
+        throw new Error('expected recommend to succeed: ' + recResult.error);
+      await service.decide({ sub: APPROVER_ID, tenantId: TENANT_ID }, id, {
+        decision: 'approve',
+      });
+
+      const detail = await service.findOneForTenant(TENANT_ID, id);
+      const what = detail.history.map((h) => h.what);
+      expect(what).toContain('Application submitted');
+      expect(what).toContain('Recommended: approve');
+      expect(what).toContain('Approved');
+      expect(
+        detail.history.find((h) => h.what === 'Recommended: approve'),
+      ).toMatchObject({ who: OFFICER_ID });
+      expect(detail.history.find((h) => h.what === 'Approved')).toMatchObject({
+        who: APPROVER_ID,
+      });
+      // Decision is the newest event.
+      expect(detail.history[0].what).toBe('Approved');
+    });
+
+    it('labels a decline correctly', async () => {
+      const result = await service.create(
+        user(),
+        validDto({ amount: 25_000_000 }),
+      );
+      if (!result.ok) throw new Error('expected success');
+      const id = result.applicationId;
+      await service.pick({ sub: OFFICER_ID, tenantId: TENANT_ID }, id);
+      const recResult = await service.recommend(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+        {
+          decision: 'decline',
+          tenor: 24,
+          reasonCode: OVERRIDE_REASON_CODES[0],
+        },
+      );
+      if (!recResult.ok)
+        throw new Error('expected recommend to succeed: ' + recResult.error);
+      await service.decide({ sub: APPROVER_ID, tenantId: TENANT_ID }, id, {
+        decision: 'decline',
+        reasonCode: DECLINE_REASON_CODES[0],
+      });
+      const detail = await service.findOneForTenant(TENANT_ID, id);
+      expect(detail.history.map((h) => h.what)).toContain('Declined');
+      expect(detail.history.map((h) => h.what)).not.toContain('Approved');
+    });
+
+    it('shows only the latest recommendation after a return-and-re-recommend cycle, not the superseded one', async () => {
+      const result = await service.create(
+        user(),
+        validDto({ amount: 25_000_000 }),
+      );
+      if (!result.ok) throw new Error('expected success');
+      const id = result.applicationId;
+      await service.pick({ sub: OFFICER_ID, tenantId: TENANT_ID }, id);
+      const firstRec = await service.recommend(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+        {
+          decision: 'decline',
+          tenor: 24,
+          reasonCode: OVERRIDE_REASON_CODES[0],
+        },
+      );
+      if (!firstRec.ok)
+        throw new Error('expected recommend to succeed: ' + firstRec.error);
+      const returned = await service.returnToOfficer(
+        { sub: APPROVER_ID, tenantId: TENANT_ID },
+        id,
+      );
+      if (!returned.ok) throw new Error('expected return to succeed');
+      const secondRec = await service.recommend(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+        {
+          decision: 'approve',
+          tenor: 24,
+          reasonCode: OVERRIDE_REASON_CODES[0],
+        },
+      );
+      if (!secondRec.ok)
+        throw new Error('expected recommend to succeed: ' + secondRec.error);
+      const detail = await service.findOneForTenant(TENANT_ID, id);
+      const recommended = detail.history.filter((h) =>
+        h.what.startsWith('Recommended'),
+      );
+      // The superseded "decline" recommendation is gone - named limitation.
+      expect(recommended).toHaveLength(1);
+      expect(recommended[0].what).toBe('Recommended: approve');
+    });
+
+    it('includes a currently-active information request, with no actor (none is stored)', async () => {
+      const result = await service.create(
+        user(),
+        validDto({ amount: 25_000_000 }),
+      );
+      if (!result.ok) throw new Error('expected success');
+      const id = result.applicationId;
+      const req = await service.requestInfo(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+        { items: [INFO_REQUEST_ITEM_IDS[0]], message: 'Please upload.' },
+      );
+      if (!req.ok) throw new Error('expected requestInfo to succeed');
+      const detail = await service.findOneForTenant(TENANT_ID, id);
+      expect(
+        detail.history.find((h) => h.what.includes('Information')),
+      ).toEqual({
+        at: detail.history[0].at,
+        what: 'Information requested from borrower',
+        who: null,
+      });
+    });
+
+    it('drops the information-request entry once it has been resolved', async () => {
+      const result = await service.create(
+        user(),
+        validDto({ amount: 25_000_000 }),
+      );
+      if (!result.ok) throw new Error('expected success');
+      const id = result.applicationId;
+      const req = await service.requestInfo(
+        { sub: OFFICER_ID, tenantId: TENANT_ID },
+        id,
+        { items: [INFO_REQUEST_ITEM_IDS[0]], message: 'Please upload.' },
+      );
+      if (!req.ok) throw new Error('expected requestInfo to succeed');
+      await service.resolveInfo({ sub: OFFICER_ID, tenantId: TENANT_ID }, id);
+      const detail = await service.findOneForTenant(TENANT_ID, id);
+      expect(
+        detail.history.find((h) => h.what.includes('Information')),
+      ).toBeUndefined();
+    });
+  });
+
   describe('decide', () => {
     const RECOMMENDER_ID = '55555555-5555-5555-5555-555555555555';
 

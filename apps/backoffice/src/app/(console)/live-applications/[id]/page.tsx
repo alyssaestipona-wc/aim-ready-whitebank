@@ -489,6 +489,28 @@ export default function LiveApplicationDetailPage() {
           </tbody>
         </table>
       </Card>
+      <Card>
+        <h2>Activity history</h2>
+        <p>{"Reflects the application's current state, not a full action log — an action later overwritten or cleared (for example, a pick once recommended, or a resolved information request) no longer appears here."}</p>
+        <table>
+          <thead>
+            <tr>
+              <th>What</th>
+              <th>Who</th>
+              <th>When</th>
+            </tr>
+          </thead>
+          <tbody>
+            {data.history.map((h, i) => (
+              <tr key={i}>
+                <td>{h.what}</td>
+                <td>{h.who ?? "—"}</td>
+                <td>{h.at}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </Card>
       <ConfirmDialog
         open={approveOpen}
         onOpenChange={setApproveOpen}

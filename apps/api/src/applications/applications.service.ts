@@ -160,7 +160,75 @@ export type StaffApplicationDetail = {
   declineReasonCode: string | null;
   decidedAt: Date | null;
   consents: { kind: ConsentKind; capturedAt: Date; termsVersion: string }[];
+  history: ActivityEvent[];
 };
+
+/**
+ * A synthesized, newest-first point on an application's timeline - never a
+ * true immutable event log. Derived entirely from fields the application
+ * (and its consents) already carry for their own reasons; several of those
+ * fields are overwritten or cleared by later actions (`recommendation` by
+ * `returnToOfficer()`, `infoRequestItems`/`infoRequestMessage` by
+ * `resolveInfo()`, `stageEnteredAt` by every stage transition), so an action
+ * whose fields were since overwritten simply does not appear here. See
+ * design.md of `real-case-activity-history` for why this is an accepted,
+ * named limitation rather than a gap to silently work around.
+ */
+export type ActivityEvent = { at: Date; what: string; who: string | null };
+
+/**
+ * `stageEnteredAt` is only ever safe to read as a history entry for the
+ * application's CURRENT stage - for any other stage it could belong to a
+ * later, unrelated transition that overwrote it. `Info requested` is the
+ * one case so far where that current-stage reading is meaningful: an
+ * active information request has no timestamp of its own anywhere else.
+ */
+function activityHistory(
+  application: ApplicationEntity,
+  consents: { kind: ConsentKind; capturedAt: Date }[],
+): ActivityEvent[] {
+  const events: ActivityEvent[] = [
+    {
+      at: application.createdAt,
+      what: 'Application submitted',
+      who: application.borrowerId,
+    },
+    ...consents.map((c) => ({
+      at: c.capturedAt,
+      what: `Consent captured: ${c.kind}`,
+      who: application.borrowerId,
+    })),
+  ];
+  if (application.assigneeId && application.assignedAt) {
+    events.push({
+      at: application.assignedAt,
+      what: 'Picked for review',
+      who: application.assigneeId,
+    });
+  }
+  if (application.recommendation) {
+    events.push({
+      at: new Date(application.recommendation.recommendedAt),
+      what: `Recommended: ${application.recommendation.decision}`,
+      who: application.recommendation.by,
+    });
+  }
+  if (application.decidedAt) {
+    events.push({
+      at: application.decidedAt,
+      what: application.declineReasonCode ? 'Declined' : 'Approved',
+      who: application.reviewerId,
+    });
+  }
+  if (application.stage === 'Info requested' && application.stageEnteredAt) {
+    events.push({
+      at: application.stageEnteredAt,
+      what: 'Information requested from borrower',
+      who: null,
+    });
+  }
+  return events.sort((a, b) => b.at.getTime() - a.at.getTime());
+}
 
 /**
  * Hours left in `stage` against its seeded SLA duration, or `null` when the
@@ -535,6 +603,7 @@ export class ApplicationsService {
         capturedAt: c.capturedAt,
         termsVersion: c.termsVersion,
       })),
+      history: activityHistory(application, consentRows),
     };
   }
 

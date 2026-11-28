@@ -58,6 +58,9 @@ const DETAIL = {
     { kind: "data_processing", capturedAt: "2026-11-28T06:00:00.000Z", termsVersion: "v3.2" },
     { kind: "terms", capturedAt: "2026-11-28T06:00:00.000Z", termsVersion: "v3.2" },
   ],
+  history: [
+    { at: "2026-11-28T06:00:00.000Z", what: "Application submitted", who: "borrower-1" },
+  ],
 }
 
 const REVIEW_DETAIL = { ...DETAIL, stage: "Review", assigneeId: "officer", aiRecommendation: { decision: "approve", amount: 15_000_000, tenor: 24 } }
@@ -160,6 +163,36 @@ describe("real application detail", () => {
     expect(screen.getByText("approve")).toBeInTheDocument()
     expect(screen.getByText(/Strong bureau file/)).toBeInTheDocument()
     expect(screen.getByText("credit_check")).toBeInTheDocument()
+  })
+
+  it("renders the activity history newest-first, with its not-a-full-log note", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, {
+      ...DETAIL,
+      history: [
+        { at: "2026-11-28T10:00:00.000Z", what: "Approved", who: "approver-1" },
+        { at: "2026-11-28T08:00:00.000Z", what: "Recommended: approve", who: "officer-1" },
+        { at: "2026-11-28T06:00:00.000Z", what: "Application submitted", who: "borrower-1" },
+      ],
+    })
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Activity history")).toBeInTheDocument())
+    expect(screen.getByText(/not a full action log/)).toBeInTheDocument()
+    const rows = screen.getAllByRole("row").map((r) => r.textContent)
+    const decidedRow = rows.findIndex((r) => r?.includes("Approved"))
+    const recommendedRow = rows.findIndex((r) => r?.includes("Recommended: approve"))
+    const submittedRow = rows.findIndex((r) => r?.includes("Application submitted"))
+    expect(decidedRow).toBeGreaterThan(-1)
+    expect(recommendedRow).toBeGreaterThan(decidedRow)
+    expect(submittedRow).toBeGreaterThan(recommendedRow)
+  })
+
+  it("renders a short activity history sensibly (just submission)", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Application submitted")).toBeInTheDocument())
+    expect(screen.getByText("borrower-1")).toBeInTheDocument()
   })
 
   it("shows a distinct error when the token is missing", async () => {

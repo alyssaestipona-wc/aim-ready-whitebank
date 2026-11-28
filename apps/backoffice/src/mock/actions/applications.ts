@@ -1,4 +1,6 @@
 import {
+  analyzeBankStatementRequestSchema,
+  analyzeBankStatementResponseSchema,
   approvalsSummarySchema,
   approvePreviewResponseSchema,
   decideApplicationRequestSchema,
@@ -10,11 +12,14 @@ import {
   requestInfoResponseSchema,
   resolveInfoResponseSchema,
   returnToOfficerResponseSchema,
+  segregationOfDutiesResponseSchema,
   staffApplicationDetailSchema,
   staffApplicationListResponseSchema,
   uploadDocumentRequestSchema,
   uploadDocumentResponseSchema,
   verifyDocumentResponseSchema,
+  type AnalyzeBankStatementRequest,
+  type AnalyzeBankStatementResponse,
   type ApprovalsSummaryResponse,
   type ApprovePreviewResponse,
   type DecideApplicationRequest,
@@ -26,6 +31,7 @@ import {
   type RequestInfoResponse,
   type ResolveInfoResponse,
   type ReturnToOfficerResponse,
+  type SegregationOfDutiesResponse,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
   type UploadDocumentRequest,
@@ -268,6 +274,33 @@ export async function verifyDocument(id: string, itemId: string): Promise<Result
   return { ok: true, data: parsed.data }
 }
 
+export async function analyzeBankStatement(
+  id: string,
+  dto: AnalyzeBankStatementRequest,
+): Promise<Result<AnalyzeBankStatementResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+  const requestParsed = analyzeBankStatementRequestSchema.safeParse(dto)
+  if (!requestParsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/analyze-bank-statement`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(requestParsed.data),
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = analyzeBankStatementResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: parsed.data }
+}
+
 export async function getApprovalsSummary(): Promise<Result<ApprovalsSummaryResponse>> {
   const token = getSessionToken()
   if (!token) return { ok: false, error: SESSION_ERROR }
@@ -283,6 +316,25 @@ export async function getApprovalsSummary(): Promise<Result<ApprovalsSummaryResp
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = approvalsSummarySchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+export async function getSegregationOfDuties(): Promise<Result<SegregationOfDutiesResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/segregation-of-duties`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = segregationOfDutiesResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

@@ -193,6 +193,7 @@ export function requiredDocumentItems(
  * keep its own independent copy).
  */
 export {
+  BANK_STATEMENT_ITEM_ID,
   INFO_REQUEST_ITEMS,
   INFO_REQUEST_ITEM_IDS,
   OVERRIDE_REASON_CODES,

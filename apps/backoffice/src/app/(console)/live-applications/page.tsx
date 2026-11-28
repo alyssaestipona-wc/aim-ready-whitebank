@@ -1,11 +1,12 @@
 "use client"
 
-import { Badge, Button, Card, ListView, PageHeader, Tabs, TabsList, TabsTrigger, useToast, type ListColumn, type ListFilterDef } from "@aim-ready/ui"
+import { Button, Card, ListView, PageHeader, Tabs, TabsList, TabsTrigger, useToast, type ListColumn, type ListFilterDef } from "@aim-ready/ui"
 import { formatPeso } from "@aim-ready/core"
 import type { StaffApplicationListItem } from "@aim-ready/contracts"
 import { useRouter } from "next/navigation"
 import * as React from "react"
 
+import { SlaCell } from "@/components/bits"
 import { useSessionRole } from "@/mock"
 import { listApplications, pickApplication } from "@/mock/actions/applications"
 
@@ -24,14 +25,6 @@ const STAGE_FILTER: ListFilterDef<StaffApplicationListItem> = {
     ["Withdrawn", "Withdrawn"],
   ],
   test: (item, value) => item.stage === value,
-}
-
-/** Matches the simulated console's own breach (<0) and warning (<=2h) thresholds. */
-function SlaCell({ hours }: { hours: number | null }) {
-  if (hours === null) return <span>—</span>
-  if (hours < 0) return <Badge variant="bad">{hours}h (breached)</Badge>
-  if (hours <= 2) return <Badge variant="warn">{hours}h left</Badge>
-  return <span>{hours}h left</span>
 }
 
 const PRODUCT_FILTER: ListFilterDef<StaffApplicationListItem> = {

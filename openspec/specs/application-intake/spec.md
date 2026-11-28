@@ -131,7 +131,7 @@ A staff user SHALL be able to retrieve one application belonging to their own te
 - **THEN** the history includes an entry for the information request, timed to when the application entered that stage
 
 ### Requirement: An approver can decide a referred application
-An approver SHALL be able to approve or decline an `Approval`-stage, recommended application, moving it to `Offer` or `Declined`. Approving uses the recommendation's amount and tenor. The approver SHALL never be the officer who made the recommendation. Deciding an application with no recommendation, or not in `Approval`, SHALL be refused.
+An approver SHALL be able to approve or decline an `Approval`-stage, recommended application, moving it to `Offer` or `Declined`. Approving uses the recommendation's amount and tenor. The approver SHALL never be the officer who made the recommendation. Deciding an application with no recommendation, or not in `Approval`, SHALL be refused. A refused self-approval attempt SHALL be recorded in the audit log.
 
 #### Scenario: Approving a referred application within authority
 - **GIVEN** an `Approval`-stage application recommended by a different user, with amount and grade within the approver's authority
@@ -152,6 +152,11 @@ An approver SHALL be able to approve or decline an `Approval`-stage, recommended
 - **GIVEN** an `Approval`-stage application recommended by the current approver
 - **WHEN** that same user attempts to decide it
 - **THEN** the request is refused, naming the segregation-of-duties rule, and the application stays in `Approval`
+
+#### Scenario: A blocked self-approval attempt is audit-logged
+- **GIVEN** an approver attempts to decide an application they themselves recommended
+- **WHEN** the attempt is refused
+- **THEN** an audit-log entry records the attempt, the application, and the actor
 
 ### Requirement: Approval is refused above the approver's delegated authority
 Approving a recommendation whose amount exceeds the approver's tenant-configured amount limit, or whose decision grade is outside the approver's tenant-configured allowed grades, SHALL be refused with a specific error naming the limit, rather than approved or routed anywhere else. The limit and allowed grades SHALL be tenant configuration, not a hardcoded value.
@@ -389,4 +394,40 @@ A signed-in borrower SHALL be able to retrieve the Truth-in-Lending disclosure (
 #### Scenario: A borrower cannot retrieve another borrower's disclosure
 - **GIVEN** two borrowers in the same tenant, one with an `Offer`-stage application
 - **WHEN** the other borrower requests that application's disclosure
+- **THEN** the request is refused
+
+### Requirement: A compliance user can see segregation-of-duties data
+A compliance user SHALL be able to retrieve every blocked self-approval attempt and every clean maker-checker pair (a decided application recommended and decided by different users) for their tenant. Staff who are not compliance SHALL be refused.
+
+#### Scenario: Compliance retrieves segregation-of-duties data
+- **GIVEN** a tenant with both a blocked self-approval attempt and a normally-decided application
+- **WHEN** a compliance user requests segregation-of-duties data
+- **THEN** the response includes both, scoped to their own tenant
+
+#### Scenario: Staff who are not compliance cannot use the endpoint
+- **GIVEN** a non-compliance staff-role session
+- **WHEN** they call the segregation-of-duties endpoint
+- **THEN** the request is refused
+
+### Requirement: An officer can analyze an uploaded bank statement
+When an `Info requested` application has "Bank statements, last 3 months" (`ri1`) as a pending requested item, an officer SHALL be able to upload a bank statement against that item and receive a simulated income/obligation analysis and a recommended amount. The analysis SHALL be stored separately from the application's decision record and SHALL NOT alter that record.
+
+#### Scenario: Officer uploads a bank statement and receives the analysis
+- **GIVEN** an application in `Info requested` with `ri1` among its requested items
+- **WHEN** an officer uploads a valid bank statement file against that item
+- **THEN** the response includes the simulated analysis, and the application's own decision record is unchanged
+
+#### Scenario: Upload is refused when no bank statement was requested
+- **GIVEN** an application in `Info requested` without `ri1` among its requested items, or an application not in `Info requested` at all
+- **WHEN** an officer attempts to upload a bank statement
+- **THEN** the request is refused
+
+#### Scenario: Upload is refused for the wrong file type or an oversized file
+- **GIVEN** an application awaiting a bank statement
+- **WHEN** an officer uploads a file of an unsupported type, or one larger than the configured size limit
+- **THEN** the request is refused with a message naming the specific problem
+
+#### Scenario: Staff who are not officers cannot use the endpoint
+- **GIVEN** a non-officer staff-role session
+- **WHEN** they call the bank-statement-analysis endpoint
 - **THEN** the request is refused

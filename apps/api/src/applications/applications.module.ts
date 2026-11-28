@@ -6,6 +6,7 @@ import { ConsentEntity } from './consent.entity';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
 import { ApplicationsController } from './applications.controller';
 import { ApplicationsService } from './applications.service';
+import { AuditLogModule } from '../audit-log/audit-log.module';
 import { TenantConfigModule } from '../tenant-config/tenant-config.module';
 
 @Module({
@@ -16,6 +17,7 @@ import { TenantConfigModule } from '../tenant-config/tenant-config.module';
       BorrowerProfileEntity,
     ]),
     TenantConfigModule,
+    AuditLogModule,
   ],
   controllers: [ApplicationsController],
   providers: [ApplicationsService],

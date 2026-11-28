@@ -10,6 +10,7 @@ import {
   Req,
 } from '@nestjs/common';
 
+import type { Disclosure } from '@aim-ready/core';
 import type { CreateApplicationResponse } from '@aim-ready/contracts';
 
 import type { RequestWithSession } from '../auth/guards/session-role.guard';
@@ -226,5 +227,17 @@ export class ApplicationsController {
       dto.stage,
     );
     return { ok: true };
+  }
+
+  @Get(':id/disclosure')
+  disclosure(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+  ): Promise<Disclosure> {
+    const user = req.user!;
+    return this.applications.disclosureForBorrower(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
+    );
   }
 }

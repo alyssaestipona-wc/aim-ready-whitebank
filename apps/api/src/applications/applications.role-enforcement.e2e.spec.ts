@@ -60,6 +60,7 @@ describe('Applications role enforcement (e2e)', () => {
     ['GET', '/applications/mine', 'officer'],
     ['GET', '/applications/approvals-summary', 'officer'],
     ['GET', `/applications/${FAKE_ID}/approve-preview`, 'officer'],
+    ['GET', `/applications/${FAKE_ID}/disclosure`, 'officer'],
   ])(
     '%s %s rejects a %s-role session with 401, and records the refusal',
     async (method, path, wrongRole) => {

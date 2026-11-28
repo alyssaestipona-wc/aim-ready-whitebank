@@ -176,6 +176,20 @@ export type BorrowerApplicationListItem = z.infer<typeof borrowerApplicationList
 export const borrowerApplicationListResponseSchema = z.array(borrowerApplicationListItemSchema)
 export type BorrowerApplicationListResponse = z.infer<typeof borrowerApplicationListResponseSchema>
 
+/** The Truth-in-Lending disclosure for a borrower's own `Offer`-stage application, matching `@aim-ready/core`'s `Disclosure` shape exactly. */
+export const borrowerDisclosureResponseSchema = z.object({
+  principal: z.number().int(),
+  months: z.number().int(),
+  monthlyPayment: z.number().int(),
+  lastPayment: z.number().int(),
+  fee: z.number().int(),
+  netProceeds: z.number().int(),
+  totalOfPayments: z.number().int(),
+  financeCharge: z.number().int(),
+  effectiveRatePct: z.number(),
+})
+export type BorrowerDisclosureResponse = z.infer<typeof borrowerDisclosureResponseSchema>
+
 /** The owning officer's recommendation on a `Review`-stage application, once made. */
 export const recommendationSchema = z.object({
   by: z.string().min(1),

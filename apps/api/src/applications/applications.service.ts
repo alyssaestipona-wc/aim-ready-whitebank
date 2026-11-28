@@ -15,10 +15,12 @@ import {
 } from 'typeorm';
 import {
   aiRecommendation,
+  disclosure,
   formatPeso,
   monthlyPayment,
   simulateDecision,
   type AiRecommendation,
+  type Disclosure,
   type DecisionInput,
   type DecisionRecord,
   type Grade,
@@ -743,6 +745,56 @@ export class ApplicationsService {
         GRADE_RATE[grade],
       ),
     };
+  }
+
+  /**
+   * The Truth-in-Lending disclosure for the borrower's own `Offer`-stage
+   * application, computed by `disclosure()` from `@aim-ready/core` - never
+   * re-derived independently here. Reads `recommendation.amount`/`.tenor`,
+   * not `application.amount`/`.tenor`: `decide()`'s approve path never
+   * updates the application's own fields, only the frozen `recommendation`
+   * (which survives into `Offer` - only `returnToOfficer()` clears it), so
+   * a counter-offer's approved terms only ever live on `recommendation`.
+   */
+  async disclosureForBorrower(
+    user: SessionUser,
+    applicationId: string,
+  ): Promise<Disclosure> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Disclosure lookup failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (
+      !application ||
+      application.tenantId !== user.tenantId ||
+      application.borrowerId !== user.sub
+    ) {
+      throw new NotFoundException();
+    }
+    const recommendation = application.recommendation;
+    if (application.stage !== 'Offer' || !recommendation) {
+      throw new BadRequestException('Application has no approved terms yet.');
+    }
+    const grade = application.decision.grade;
+    if (!grade) {
+      throw new BadRequestException('Application has no approved terms yet.');
+    }
+    return disclosure({
+      principal: recommendation.amount,
+      months: recommendation.tenor,
+      monthlyAddOnRatePct: GRADE_RATE[grade],
+      feeRate:
+        PRODUCTS[application.productCode as keyof typeof PRODUCTS].feeRate,
+    });
   }
 
   /**

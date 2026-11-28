@@ -1,10 +1,14 @@
 "use client"
 
-import { Button, Card, ConfirmDialog, PageHeader } from "@aim-ready/ui"
+import { Button, Card, Checkbox, ConfirmDialog, MoneyInput, PageHeader } from "@aim-ready/ui"
+import { formatPeso, fromCentavos, toCentavos } from "@aim-ready/core"
 import type { TenantConfigResponse } from "@aim-ready/contracts"
 import * as React from "react"
 
 import { getTenantConfig, updateTenantConfig } from "@/mock/actions/tenant-config"
+
+const GRADES = ["A", "B", "C", "D", "E"] as const
+type Grade = (typeof GRADES)[number]
 
 /**
  * Real decisioning controls from apps/api (decisioning-recommendation-and-
@@ -16,14 +20,21 @@ import { getTenantConfig, updateTenantConfig } from "@/mock/actions/tenant-confi
 export default function DecisioningControlsPage() {
   const [data, setData] = React.useState<TenantConfigResponse | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-  const [confirming, setConfirming] = React.useState<"killSwitch" | "bureauDown" | null>(null)
+  const [confirming, setConfirming] = React.useState<"killSwitch" | "bureauDown" | "authority" | null>(null)
+  const [limitPesos, setLimitPesos] = React.useState<number | null>(null)
+  const [grades, setGrades] = React.useState<Grade[]>([])
 
   React.useEffect(() => {
     let cancelled = false
     getTenantConfig().then((res) => {
       if (cancelled) return
-      if (res.ok) setData(res.data)
-      else setError(res.error)
+      if (res.ok) {
+        setData(res.data)
+        setLimitPesos(fromCentavos(res.data.approverAmountLimit))
+        setGrades(res.data.approverGrades)
+      } else {
+        setError(res.error)
+      }
     })
     return () => {
       cancelled = true
@@ -34,6 +45,22 @@ export default function DecisioningControlsPage() {
   async function toggle(flag: "killSwitch" | "bureauDown"): Promise<string | undefined> {
     if (!data) return undefined
     const res = await updateTenantConfig({ [flag]: !data[flag] })
+    if (!res.ok) return res.error
+    setData(res.data)
+    return undefined
+  }
+
+  function toggleGrade(grade: Grade) {
+    setGrades((gs) => (gs.includes(grade) ? gs.filter((g) => g !== grade) : [...gs, grade]))
+  }
+
+  async function saveAuthority(): Promise<string | undefined> {
+    if (limitPesos === null || limitPesos <= 0) return "Enter an amount limit."
+    if (grades.length === 0) return "Choose at least one grade."
+    const res = await updateTenantConfig({
+      approverAmountLimit: toCentavos(limitPesos),
+      approverGrades: grades,
+    })
     if (!res.ok) return res.error
     setData(res.data)
     return undefined
@@ -63,6 +90,24 @@ export default function DecisioningControlsPage() {
           {data.bureauDown ? "Turn off" : "Turn on"}
         </Button>
       </Card>
+      <Card>
+        <h2>Delegated authority</h2>
+        <p>
+          An approver may decide up to {formatPeso(data.approverAmountLimit)}, grades {data.approverGrades.join("–")}. Above this, route to credit committee.
+        </p>
+        <label htmlFor="approver-amount-limit">Amount limit</label>
+        <MoneyInput id="approver-amount-limit" value={limitPesos} onValueChange={setLimitPesos} />
+        <fieldset>
+          <legend>Allowed grades</legend>
+          {GRADES.map((g) => (
+            <label key={g} htmlFor={`grade-${g}`}>
+              <Checkbox id={`grade-${g}`} checked={grades.includes(g)} onCheckedChange={() => toggleGrade(g)} />
+              {g}
+            </label>
+          ))}
+        </fieldset>
+        <Button onClick={() => setConfirming("authority")}>Save</Button>
+      </Card>
       <ConfirmDialog
         open={confirming === "killSwitch"}
         onOpenChange={(open) => setConfirming(open ? "killSwitch" : null)}
@@ -80,6 +125,14 @@ export default function DecisioningControlsPage() {
         okLabel={data.bureauDown ? "Turn off" : "Turn on"}
         danger={!data.bureauDown}
         onConfirm={() => toggle("bureauDown")}
+      />
+      <ConfirmDialog
+        open={confirming === "authority"}
+        onOpenChange={(open) => setConfirming(open ? "authority" : null)}
+        title="Change the delegated-authority limit?"
+        description="Takes effect on the next approval attempt; a case already sitting with an approver keeps the limit that applied when it was routed to them."
+        okLabel="Save"
+        onConfirm={saveAuthority}
       />
     </>
   )

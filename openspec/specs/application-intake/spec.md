@@ -154,17 +154,22 @@ An approver SHALL be able to approve or decline an `Approval`-stage, recommended
 - **THEN** the request is refused, naming the segregation-of-duties rule, and the application stays in `Approval`
 
 ### Requirement: Approval is refused above the approver's delegated authority
-Approving a recommendation whose amount exceeds the approver's seeded amount limit, or whose decision grade is outside the approver's seeded allowed grades, SHALL be refused with a specific error naming the limit, rather than approved or routed anywhere else.
+Approving a recommendation whose amount exceeds the approver's tenant-configured amount limit, or whose decision grade is outside the approver's tenant-configured allowed grades, SHALL be refused with a specific error naming the limit, rather than approved or routed anywhere else. The limit and allowed grades SHALL be tenant configuration, not a hardcoded value.
 
 #### Scenario: Amount above the approver's limit
-- **GIVEN** an `Approval`-stage application whose recommended amount is above the approver's seeded limit
+- **GIVEN** an `Approval`-stage application whose recommended amount is above the approver's tenant-configured limit
 - **WHEN** the approver attempts to approve it
 - **THEN** the request is refused, naming the limit, and the application stays in `Approval`
 
 #### Scenario: Grade outside the approver's allowed grades
-- **GIVEN** an `Approval`-stage application whose decision grade is not one of the approver's seeded allowed grades
+- **GIVEN** an `Approval`-stage application whose decision grade is not one of the approver's tenant-configured allowed grades
 - **WHEN** the approver attempts to approve it
 - **THEN** the request is refused and the application stays in `Approval`
+
+#### Scenario: Raising the limit immediately allows a previously-refused amount
+- **GIVEN** an application whose recommended amount was above the approver's limit
+- **WHEN** a tenant administrator raises the limit above that amount
+- **THEN** the approver can now approve that same application without any other change
 
 ### Requirement: Declining requires a reason code from a fixed list
 A decline SHALL require a reason code from the seeded, fixed list of decline reasons; a missing or invalid code SHALL be refused, naming the valid codes.

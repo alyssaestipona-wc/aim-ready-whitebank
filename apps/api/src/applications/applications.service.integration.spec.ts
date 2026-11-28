@@ -16,7 +16,6 @@ import { ConsentEntity } from './consent.entity';
 import { ApplicationsService } from './applications.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import {
-  APPROVER_AUTHORITY,
   DECLINE_REASON_CODES,
   GRADE_RATE,
   INFO_REQUEST_ITEM_IDS,
@@ -44,6 +43,13 @@ describe('ApplicationsService (integration)', () => {
 
   const TENANT_ID = 'kalinaw';
   let borrowerId: string;
+
+  // Mirrors the seeded default `tenant_config` row - see
+  // `configurable-approval-matrix`'s migration.
+  const DEFAULT_APPROVER_AUTHORITY = {
+    limit: 100_000_000,
+    grades: ['A', 'B', 'C'],
+  };
 
   const validDto = (
     over: Partial<CreateApplicationDto> = {},
@@ -137,10 +143,16 @@ describe('ApplicationsService (integration)', () => {
     );
     borrowerId = user.id;
     // Reset the shared tenant_config row, since DEC-7's kill-switch/bureau-
-    // down tests toggle it and must never leak into an unrelated test.
+    // down tests and configurable-approval-matrix's own tests mutate it and
+    // must never leak into an unrelated test.
     await tenantConfigRepo.update(
       { tenantId: TENANT_ID },
-      { killSwitch: false, bureauDown: false },
+      {
+        killSwitch: false,
+        bureauDown: false,
+        approverAmountLimit: DEFAULT_APPROVER_AUTHORITY.limit,
+        approverGrades: DEFAULT_APPROVER_AUTHORITY.grades,
+      },
     );
     await profiles.save(
       profiles.create({
@@ -859,7 +871,7 @@ describe('ApplicationsService (integration)', () => {
     it('refuses to approve above the amount limit, leaving the application in Approval', async () => {
       const app = await recommended(
         {},
-        { amount: APPROVER_AUTHORITY.limit + 1 },
+        { amount: DEFAULT_APPROVER_AUTHORITY.limit + 1 },
       );
       const result = await service.decide(user(), app.id, {
         decision: 'approve',
@@ -868,6 +880,25 @@ describe('ApplicationsService (integration)', () => {
       const stored = await applications.findOne({ where: { id: app.id } });
       expect(stored?.stage).toBe('Approval');
       expect(stored?.reviewerId).toBeNull();
+    });
+
+    it('raising the tenant-configured limit immediately allows a previously-refused amount', async () => {
+      const app = await recommended(
+        {},
+        { amount: DEFAULT_APPROVER_AUTHORITY.limit + 1 },
+      );
+      const refused = await service.decide(user(), app.id, {
+        decision: 'approve',
+      });
+      expect(refused.ok).toBe(false);
+
+      await tenantConfig.set(TENANT_ID, {
+        approverAmountLimit: DEFAULT_APPROVER_AUTHORITY.limit + 1,
+      });
+      const approved = await service.decide(user(), app.id, {
+        decision: 'approve',
+      });
+      expect(approved.ok).toBe(true);
     });
 
     it('refuses to approve a grade outside the allowed grades', async () => {
@@ -893,7 +924,10 @@ describe('ApplicationsService (integration)', () => {
     });
 
     it('approves exactly at the amount limit (inclusive boundary)', async () => {
-      const app = await recommended({}, { amount: APPROVER_AUTHORITY.limit });
+      const app = await recommended(
+        {},
+        { amount: DEFAULT_APPROVER_AUTHORITY.limit },
+      );
       const result = await service.decide(user(), app.id, {
         decision: 'approve',
       });

@@ -3,6 +3,11 @@ import 'reflect-metadata';
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
 import { TenantConfigController } from './tenant-config.controller';
 
+const proto = TenantConfigController.prototype as unknown as Record<
+  string,
+  object
+>;
+
 function rolesOf(target: object): unknown {
   return Reflect.getMetadata(ROLES_KEY, target);
 }
@@ -10,5 +15,13 @@ function rolesOf(target: object): unknown {
 describe('TenantConfigController roles', () => {
   it('restricts the whole controller to the admin role', () => {
     expect(rolesOf(TenantConfigController)).toEqual(['admin']);
+  });
+
+  it('overrides getApprovalAuthority to approver/risk/compliance, not admin', () => {
+    expect(rolesOf(proto.getApprovalAuthority)).toEqual([
+      'approver',
+      'risk',
+      'compliance',
+    ]);
   });
 });

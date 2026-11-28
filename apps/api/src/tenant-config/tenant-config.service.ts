@@ -9,7 +9,12 @@ import { Repository } from 'typeorm';
 
 import { TenantConfigEntity } from './tenant-config.entity';
 
-export type TenantConfig = { killSwitch: boolean; bureauDown: boolean };
+export type TenantConfig = {
+  killSwitch: boolean;
+  bureauDown: boolean;
+  approverAmountLimit: number;
+  approverGrades: string[];
+};
 export type TenantConfigPatch = Partial<TenantConfig>;
 
 @Injectable()
@@ -35,7 +40,12 @@ export class TenantConfigService {
       );
     }
     if (!row) throw new NotFoundException();
-    return { killSwitch: row.killSwitch, bureauDown: row.bureauDown };
+    return {
+      killSwitch: row.killSwitch,
+      bureauDown: row.bureauDown,
+      approverAmountLimit: row.approverAmountLimit,
+      approverGrades: row.approverGrades,
+    };
   }
 
   async set(tenantId: string, patch: TenantConfigPatch): Promise<TenantConfig> {

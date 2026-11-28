@@ -8,7 +8,7 @@ export type AccessRole = "branch" | "officer" | "approver" | "ops" | "risk" | "c
 export type SessionRole = AccessRole | "opssup"
 
 export type RouteKey =
-  | "queues" | "sla" | "live-sla" | "approvals" | "live-approvals"
+  | "queues" | "sla" | "live-sla" | "approvals" | "live-approvals" | "live-matrix"
   | "apps" | "new-app" | "intake" | "live-apps"
   | "signing" | "booking" | "disbursements" | "exceptions"
   | "dash-funnel" | "dash-sla" | "dash-decision" | "dash-reg"
@@ -30,6 +30,7 @@ export const NAV: NavGroup[] = [
       { key: "live-sla", label: "Real SLA watch", path: "/live-sla", roles: W },
       { key: "approvals", label: "Approvals", path: "/approvals", roles: ["approver", "compliance"] },
       { key: "live-approvals", label: "Real approvals", path: "/live-approvals", roles: ["approver"] },
+      { key: "live-matrix", label: "Real delegated authority", path: "/live-matrix", roles: ["approver", "risk", "compliance"] },
     ],
   },
   {

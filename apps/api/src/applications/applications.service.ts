@@ -49,7 +49,6 @@ import {
   PRODUCTS,
   POLICY,
   ACCEPTED_DOCUMENT_TYPES,
-  APPROVER_AUTHORITY,
   BANK_STATEMENT_ITEM_ID,
   DECLINE_REASON_CODES,
   DOCUMENT_SIZE_LIMIT_MB,
@@ -767,14 +766,26 @@ export class ApplicationsService {
 
     if (dto.decision === 'approve') {
       const grade = application.decision.grade;
+      let authority: { approverAmountLimit: number; approverGrades: string[] };
+      try {
+        authority = await this.tenantConfig.get(user.tenantId);
+      } catch (err) {
+        this.logger.error(
+          'Application decision failed: store unreachable',
+          err as Error,
+        );
+        throw new ServiceUnavailableException(
+          'application_service_unavailable',
+        );
+      }
       if (
-        recommendation.amount > APPROVER_AUTHORITY.limit ||
+        recommendation.amount > authority.approverAmountLimit ||
         !grade ||
-        !APPROVER_AUTHORITY.grades.includes(grade)
+        !authority.approverGrades.includes(grade)
       ) {
         return {
           ok: false,
-          error: `This application is above your delegated authority (limit ${formatPeso(APPROVER_AUTHORITY.limit)}, grades ${APPROVER_AUTHORITY.grades.join('–')}). Route it to credit committee.`,
+          error: `This application is above your delegated authority (limit ${formatPeso(authority.approverAmountLimit)}, grades ${authority.approverGrades.join('–')}). Route it to credit committee.`,
         };
       }
       await this.applyDecision(application.id, recommendation.recommendedAt, {

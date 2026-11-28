@@ -403,6 +403,8 @@ export const verifyDocumentResponseSchema = z.union([
 ])
 export type VerifyDocumentResponse = z.infer<typeof verifyDocumentResponseSchema>
 
+const gradeSchema = z.enum(["A", "B", "C", "D", "E"])
+
 export const analyzeBankStatementRequestSchema = z.object({
   fileName: z.string().min(1),
   sizeBytes: z.number().int().positive(),
@@ -419,14 +421,25 @@ export type AnalyzeBankStatementResponse = z.infer<typeof analyzeBankStatementRe
 export const tenantConfigResponseSchema = z.object({
   killSwitch: z.boolean(),
   bureauDown: z.boolean(),
+  approverAmountLimit: z.number().int().positive(),
+  approverGrades: z.array(gradeSchema).min(1),
 })
 export type TenantConfigResponse = z.infer<typeof tenantConfigResponseSchema>
 
 export const updateTenantConfigRequestSchema = z.object({
   killSwitch: z.boolean().optional(),
   bureauDown: z.boolean().optional(),
+  approverAmountLimit: z.number().int().positive().optional(),
+  approverGrades: z.array(gradeSchema).min(1).optional(),
 })
 export type UpdateTenantConfigRequest = z.infer<typeof updateTenantConfigRequestSchema>
+
+/** A real, read-only view of the approver's current delegated authority - see `configurable-approval-matrix`. */
+export const approvalAuthorityResponseSchema = z.object({
+  approverAmountLimit: z.number().int().positive(),
+  approverGrades: z.array(gradeSchema).min(1),
+})
+export type ApprovalAuthorityResponse = z.infer<typeof approvalAuthorityResponseSchema>
 
 /**
  * The one seeded checklist for requesting information from a borrower -

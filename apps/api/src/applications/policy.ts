@@ -113,20 +113,6 @@ export const POLICY: Omit<DecisionPolicy, 'killSwitch' | 'bureauDown'> = {
   bankName: 'Kalinaw',
 };
 
-/**
- * The single seeded approver authority profile, lifted verbatim from
- * `apps/backoffice/src/mock/constants.ts`'s `USERS.approver` (the only
- * delegated-authority check that already exists, informally, in this
- * codebase's simulated approve-case handler). A real, tenant-configurable,
- * multi-level approval matrix is the Configuration epic's own future scope
- * (see staff-decisioning-actions' design.md non-goals) - this is the one
- * seeded source of truth the real decide pipeline reads for now.
- */
-export const APPROVER_AUTHORITY: { limit: number; grades: Grade[] } = {
-  limit: toCentavos(1000000),
-  grades: ['A', 'B', 'C'],
-};
-
 /** Lifted verbatim from `apps/backoffice/src/mock/constants.ts`'s `DECLINE_CODES`. */
 export const DECLINE_REASON_CODES = [
   'Insufficient verified income',
@@ -184,7 +170,7 @@ export const ACCEPTED_DOCUMENT_TYPES = [
 /**
  * Seeded per-product/applicant-type checklist - not yet tenant
  * configuration (see design.md of `document-checklist`), same honesty this
- * codebase already applies to `APPROVER_AUTHORITY`/`GRADE_RATE`. Mirrors
+ * codebase already applies to `GRADE_RATE`. Mirrors
  * the simulated console's own `docs` seeding exactly
  * (`apps/backoffice/src/mock/seed.ts`: `b.stable ? "Payslip" : "Business permit"`).
  */

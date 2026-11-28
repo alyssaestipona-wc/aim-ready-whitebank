@@ -32,6 +32,23 @@ export type Recommendation = {
   recommendedAt: string;
 };
 
+/**
+ * One uploaded document against a checklist item. An item with no entry
+ * here is `Missing` - computed on read, never stored, same as the rest of
+ * the checklist. See `requiredDocumentItems()` in `policy.ts` and
+ * `ApplicationsService.documentChecklist()`.
+ */
+export type DocumentItem = {
+  itemId: string;
+  label: string;
+  status: 'Received' | 'Verified';
+  fileName: string;
+  sizeBytes: number;
+  mimeType: string;
+  uploadedAt: string;
+  verifiedAt: string | null;
+};
+
 @Entity({ name: 'applications' })
 @Index(['tenantId', 'borrowerId', 'productCode'])
 export class ApplicationEntity {
@@ -120,6 +137,10 @@ export class ApplicationEntity {
   /** Set once by `recommend()`; cleared by `returnToOfficer()`; never edited. */
   @Column({ type: 'jsonb', nullable: true })
   recommendation!: Recommendation | null;
+
+  /** Uploaded documents, keyed by `itemId` within the array. `null` until the first upload. */
+  @Column({ type: 'jsonb', nullable: true })
+  documents!: DocumentItem[] | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;

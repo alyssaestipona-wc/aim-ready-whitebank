@@ -61,6 +61,10 @@ const DETAIL = {
   history: [
     { at: "2026-11-28T06:00:00.000Z", what: "Application submitted", who: "borrower-1" },
   ],
+  documents: [
+    { itemId: "gov-id", label: "Government ID", status: "Missing" },
+    { itemId: "income-proof", label: "Payslip", status: "Missing" },
+  ],
 }
 
 const REVIEW_DETAIL = { ...DETAIL, stage: "Review", assigneeId: "officer", aiRecommendation: { decision: "approve", amount: 15_000_000, tenor: 24 } }
@@ -531,5 +535,117 @@ describe("real approvals queue", () => {
     vi.mocked(fetch).mockRejectedValueOnce(new Error("network down"))
     renderWithToasts(<LiveApprovalsPage />)
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())
+  })
+})
+
+describe("document checklist", () => {
+  it("renders the real checklist with correct statuses", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, {
+      ...DETAIL,
+      documents: [
+        { itemId: "gov-id", label: "Government ID", status: "Received" },
+        { itemId: "income-proof", label: "Payslip", status: "Verified" },
+      ],
+    })
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Government ID")).toBeInTheDocument())
+    expect(screen.getByText("Received")).toBeInTheDocument()
+    expect(screen.getByText("Verified")).toBeInTheDocument()
+  })
+
+  it("officer uploads a document for a Missing item and it becomes Received", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Documents")).toBeInTheDocument())
+
+    await userEvent.selectOptions(screen.getByLabelText("Checklist item"), "gov-id")
+    await userEvent.selectOptions(screen.getByLabelText("File"), "ok")
+    mockFetchOnce(200, {
+      ok: true,
+      checklist: [
+        { itemId: "gov-id", label: "Government ID", status: "Received" },
+        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+      ],
+    })
+    mockFetchOnce(200, {
+      ...DETAIL,
+      documents: [
+        { itemId: "gov-id", label: "Government ID", status: "Received" },
+        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+      ],
+    })
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }))
+    await waitFor(() => expect(screen.getByText("Received")).toBeInTheDocument())
+  })
+
+  it("shows the server's refusal inline for a wrong-type or oversized upload", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Documents")).toBeInTheDocument())
+
+    await userEvent.selectOptions(screen.getByLabelText("Checklist item"), "gov-id")
+    await userEvent.selectOptions(screen.getByLabelText("File"), "type")
+    mockFetchOnce(200, { ok: false, error: "Upload a PDF, JPG, or PNG file." })
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }))
+    await waitFor(() => expect(screen.getByText("Upload a PDF, JPG, or PNG file.")).toBeInTheDocument())
+  })
+
+  it("refuses to upload with no item or file chosen", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Documents")).toBeInTheDocument())
+    const callsBefore = vi.mocked(fetch).mock.calls.length
+    await userEvent.click(screen.getByRole("button", { name: "Upload" }))
+    expect(screen.getByText("Choose an item and a file.")).toBeInTheDocument()
+    expect(vi.mocked(fetch).mock.calls.length).toBe(callsBefore)
+  })
+
+  it("officer verifies a Received item", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, {
+      ...DETAIL,
+      documents: [
+        { itemId: "gov-id", label: "Government ID", status: "Received" },
+        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+      ],
+    })
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Verify" })).toBeInTheDocument())
+
+    mockFetchOnce(200, {
+      ok: true,
+      checklist: [
+        { itemId: "gov-id", label: "Government ID", status: "Verified" },
+        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+      ],
+    })
+    mockFetchOnce(200, {
+      ...DETAIL,
+      documents: [
+        { itemId: "gov-id", label: "Government ID", status: "Verified" },
+        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+      ],
+    })
+    await userEvent.click(screen.getByRole("button", { name: "Verify" }))
+    await waitFor(() => expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument())
+  })
+
+  it("a non-officer sees the checklist read-only, with no upload or verify controls", async () => {
+    setup("approver", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, {
+      ...DETAIL,
+      documents: [
+        { itemId: "gov-id", label: "Government ID", status: "Received" },
+        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+      ],
+    })
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Government ID")).toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: "Upload" })).not.toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument()
   })
 })

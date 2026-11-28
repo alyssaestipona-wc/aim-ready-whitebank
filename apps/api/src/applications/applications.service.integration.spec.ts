@@ -478,6 +478,33 @@ describe('ApplicationsService (integration)', () => {
       ]);
     });
 
+    it('seeds a Missing checklist from the applicant type, Payslip for a stable income history', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const detail = await service.findOneForTenant(
+        TENANT_ID,
+        result.applicationId,
+      );
+      expect(detail.documents).toEqual([
+        { itemId: 'gov-id', label: 'Government ID', status: 'Missing' },
+        { itemId: 'income-proof', label: 'Payslip', status: 'Missing' },
+      ]);
+    });
+
+    it('seeds Business permit instead of Payslip for a borrower without a stable income history', async () => {
+      await profiles.update({ userId: borrowerId }, { stable: false });
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const detail = await service.findOneForTenant(
+        TENANT_ID,
+        result.applicationId,
+      );
+      expect(detail.documents).toEqual([
+        { itemId: 'gov-id', label: 'Government ID', status: 'Missing' },
+        { itemId: 'income-proof', label: 'Business permit', status: 'Missing' },
+      ]);
+    });
+
     it('returns no AI recommendation for an auto-approved application', async () => {
       const result = await service.create(user(), validDto());
       if (!result.ok) throw new Error('expected success');
@@ -1739,6 +1766,294 @@ describe('ApplicationsService (integration)', () => {
         brokenService.disclosureForBorrower(
           user(),
           '11111111-1111-1111-1111-111111111111',
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('uploadDocument', () => {
+    it('marks an item Received after an accepted upload', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const res = await service.uploadDocument(user(), result.applicationId, {
+        itemId: 'gov-id',
+        fileName: 'id.pdf',
+        sizeBytes: 1_000_000,
+        mimeType: 'application/pdf',
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error('expected success');
+      expect(res.checklist).toEqual([
+        { itemId: 'gov-id', label: 'Government ID', status: 'Received' },
+        { itemId: 'income-proof', label: 'Payslip', status: 'Missing' },
+      ]);
+    });
+
+    it('refuses an unsupported file type, naming the accepted types, leaving the item unchanged', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const res = await service.uploadDocument(user(), result.applicationId, {
+        itemId: 'gov-id',
+        fileName: 'id.heic',
+        sizeBytes: 1_000_000,
+        mimeType: 'image/heic',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'Upload a PDF, JPG, or PNG file.',
+      });
+      const detail = await service.findOneForTenant(
+        TENANT_ID,
+        result.applicationId,
+      );
+      expect(detail.documents.find((d) => d.itemId === 'gov-id')?.status).toBe(
+        'Missing',
+      );
+    });
+
+    it('refuses an oversized file, stating the limit and the actual size, leaving the item unchanged', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const res = await service.uploadDocument(user(), result.applicationId, {
+        itemId: 'gov-id',
+        fileName: 'id.pdf',
+        sizeBytes: 41 * 1024 * 1024,
+        mimeType: 'application/pdf',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'This file is 41.0 MB. The limit is 10 MB.',
+      });
+      const detail = await service.findOneForTenant(
+        TENANT_ID,
+        result.applicationId,
+      );
+      expect(detail.documents.find((d) => d.itemId === 'gov-id')?.status).toBe(
+        'Missing',
+      );
+    });
+
+    it('rejects a write based on a stale documents read (concurrency guard), rather than silently overwriting a write that landed first', async () => {
+      // Two real concurrent calls to uploadDocument() naturally serialize
+      // under Node/Postgres's own round-trip timing almost every time (the
+      // second one simply reads the first's already-committed write and
+      // merges correctly - the desired behavior, not a bug). To exercise
+      // the guard deterministically, this reproduces the exact scenario it
+      // protects against directly: a writer holding a snapshot read BEFORE
+      // another write committed, attempting to write after it, using the
+      // same guarded-update shape `writeDocuments()` itself uses.
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const appId = result.applicationId;
+
+      const staleSnapshot =
+        (await applications.findOne({ where: { id: appId } }))?.documents ??
+        null;
+
+      const firstUpload = await service.uploadDocument(user(), appId, {
+        itemId: 'gov-id',
+        fileName: 'id.pdf',
+        sizeBytes: 1_000_000,
+        mimeType: 'application/pdf',
+      });
+      expect(firstUpload.ok).toBe(true);
+
+      const staleWriteQb = applications
+        .createQueryBuilder()
+        .update(ApplicationEntity)
+        .set({
+          documents: [
+            {
+              itemId: 'income-proof',
+              label: 'Payslip',
+              status: 'Received',
+              fileName: 'payslip.pdf',
+              sizeBytes: 1_000_000,
+              mimeType: 'application/pdf',
+              uploadedAt: new Date().toISOString(),
+              verifiedAt: null,
+            },
+          ],
+        })
+        .where('id = :id', { id: appId });
+      if (staleSnapshot === null) {
+        staleWriteQb.andWhere('documents IS NULL');
+      } else {
+        staleWriteQb.andWhere('documents = CAST(:prev AS jsonb)', {
+          prev: JSON.stringify(staleSnapshot),
+        });
+      }
+      const staleResult = await staleWriteQb.execute();
+      expect(staleResult.affected).toBe(0);
+
+      // The first upload's write is intact - never silently overwritten.
+      const detail = await service.findOneForTenant(TENANT_ID, appId);
+      expect(detail.documents.find((d) => d.itemId === 'gov-id')?.status).toBe(
+        'Received',
+      );
+    });
+
+    it('refuses an unknown checklist item', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await expect(
+        service.uploadDocument(user(), result.applicationId, {
+          itemId: 'not-a-real-item',
+          fileName: 'id.pdf',
+          sizeBytes: 1_000_000,
+          mimeType: 'application/pdf',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses to upload once the application is closed', async () => {
+      const result = await service.create(
+        user(),
+        validDto({ amount: 30_000_000 }),
+      );
+      if (!result.ok) throw new Error('expected success');
+      await applications.update(
+        { id: result.applicationId },
+        { stage: 'Declined' },
+      );
+      await expect(
+        service.uploadDocument(user(), result.applicationId, {
+          itemId: 'gov-id',
+          fileName: 'id.pdf',
+          sizeBytes: 1_000_000,
+          mimeType: 'application/pdf',
+        }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("refuses another tenant's application the same way as a missing one", async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await expect(
+        service.uploadDocument(
+          { sub: borrowerId, tenantId: 'another-tenant' },
+          result.applicationId,
+          {
+            itemId: 'gov-id',
+            fileName: 'id.pdf',
+            sizeBytes: 1_000_000,
+            mimeType: 'application/pdf',
+          },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        dataSource,
+        tenantConfig,
+      );
+      await expect(
+        brokenService.uploadDocument(
+          user(),
+          '11111111-1111-1111-1111-111111111111',
+          {
+            itemId: 'gov-id',
+            fileName: 'id.pdf',
+            sizeBytes: 1_000_000,
+            mimeType: 'application/pdf',
+          },
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('verifyDocument', () => {
+    it('moves a Received item to Verified', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await service.uploadDocument(user(), result.applicationId, {
+        itemId: 'gov-id',
+        fileName: 'id.pdf',
+        sizeBytes: 1_000_000,
+        mimeType: 'application/pdf',
+      });
+      const res = await service.verifyDocument(
+        user(),
+        result.applicationId,
+        'gov-id',
+      );
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error('expected success');
+      expect(res.checklist.find((d) => d.itemId === 'gov-id')?.status).toBe(
+        'Verified',
+      );
+    });
+
+    it('refuses to verify a Missing item', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const res = await service.verifyDocument(
+        user(),
+        result.applicationId,
+        'gov-id',
+      );
+      expect(res).toEqual({
+        ok: false,
+        error: 'Only a received document can be verified.',
+      });
+    });
+
+    it('refuses to verify an already-Verified item', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await service.uploadDocument(user(), result.applicationId, {
+        itemId: 'gov-id',
+        fileName: 'id.pdf',
+        sizeBytes: 1_000_000,
+        mimeType: 'application/pdf',
+      });
+      await service.verifyDocument(user(), result.applicationId, 'gov-id');
+      const res = await service.verifyDocument(
+        user(),
+        result.applicationId,
+        'gov-id',
+      );
+      expect(res).toEqual({
+        ok: false,
+        error: 'Only a received document can be verified.',
+      });
+    });
+
+    it("refuses another tenant's application the same way as a missing one", async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await expect(
+        service.verifyDocument(
+          { sub: borrowerId, tenantId: 'another-tenant' },
+          result.applicationId,
+          'gov-id',
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        dataSource,
+        tenantConfig,
+      );
+      await expect(
+        brokenService.verifyDocument(
+          user(),
+          '11111111-1111-1111-1111-111111111111',
+          'gov-id',
         ),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });

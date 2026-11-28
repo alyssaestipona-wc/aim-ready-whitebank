@@ -28,6 +28,8 @@ import {
   type ReturnToOfficerResult,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
+  type UploadDocumentResult,
+  type VerifyDocumentResult,
 } from './applications.service';
 import { CreateApplicationDto } from './dto/create-application.dto';
 import { CloseApplicationDto } from './dto/close-application.dto';
@@ -35,6 +37,7 @@ import { ListApplicationsDto } from './dto/list-applications.dto';
 import { DecideApplicationDto } from './dto/decide-application.dto';
 import { RequestInfoDto } from './dto/request-info.dto';
 import { RecommendApplicationDto } from './dto/recommend-application.dto';
+import { UploadDocumentDto } from './dto/upload-document.dto';
 
 const STAFF_ROLES = [
   'branch',
@@ -227,6 +230,38 @@ export class ApplicationsController {
       dto.stage,
     );
     return { ok: true };
+  }
+
+  @Post(':id/documents')
+  @Roles('officer')
+  @HttpCode(200)
+  uploadDocument(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+    @Body() dto: UploadDocumentDto,
+  ): Promise<UploadDocumentResult> {
+    const user = req.user!;
+    return this.applications.uploadDocument(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
+      dto,
+    );
+  }
+
+  @Patch(':id/documents/:itemId/verify')
+  @Roles('officer')
+  @HttpCode(200)
+  verifyDocument(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+  ): Promise<VerifyDocumentResult> {
+    const user = req.user!;
+    return this.applications.verifyDocument(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
+      itemId,
+    );
   }
 
   @Get(':id/disclosure')

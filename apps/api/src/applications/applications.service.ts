@@ -18,8 +18,10 @@ import {
   disclosure,
   formatPeso,
   monthlyPayment,
+  simulateBankStatementAnalysis,
   simulateDecision,
   type AiRecommendation,
+  type BankStatementAnalysis,
   type Disclosure,
   type DecisionInput,
   type DecisionRecord,
@@ -46,6 +48,7 @@ import {
   POLICY,
   ACCEPTED_DOCUMENT_TYPES,
   APPROVER_AUTHORITY,
+  BANK_STATEMENT_ITEM_ID,
   DECLINE_REASON_CODES,
   DOCUMENT_SIZE_LIMIT_MB,
   GRADE_RATE,
@@ -147,6 +150,9 @@ export type VerifyDocumentResult =
   | { ok: true; checklist: DocumentChecklistItem[] }
   | { ok: false; error: string };
 
+export type AnalyzeBankStatementResult =
+  { ok: true; analysis: BankStatementAnalysis } | { ok: false; error: string };
+
 export type PickApplicationResult = { ok: true } | { ok: false; error: string };
 
 export type RecommendApplicationResult =
@@ -180,6 +186,7 @@ export type StaffApplicationDetail = {
   consents: { kind: ConsentKind; capturedAt: Date; termsVersion: string }[];
   history: ActivityEvent[];
   documents: DocumentChecklistItem[];
+  bankStatementAnalysis: BankStatementAnalysis | null;
 };
 
 /**
@@ -633,6 +640,7 @@ export class ApplicationsService {
         profile?.stable ?? true,
         application.documents,
       ),
+      bankStatementAnalysis: application.bankStatementAnalysis,
     };
   }
 
@@ -1067,6 +1075,105 @@ export class ApplicationsService {
       ok: true,
       checklist: this.checklistFor(profile?.stable ?? true, updated),
     };
+  }
+
+  /**
+   * An officer uploads a bank statement against the active `ri1` info
+   * request and receives a simulated income/obligation analysis (DEC-3).
+   * Distinct from `uploadDocument()`: that method is keyed to the fixed
+   * per-product checklist (`requiredDocumentItems()`); this is keyed to
+   * `infoRequestItems`, the ad-hoc borrower-response request `requestInfo()`
+   * already writes. Never touches `decision` - the analysis lives in its
+   * own `bankStatementAnalysis` field, new evidence shown alongside the
+   * original (immutable) decision, not a retroactive edit of it. See
+   * design.md of `bank-statement-analysis`.
+   */
+  async analyzeBankStatement(
+    user: SessionUser,
+    applicationId: string,
+    dto: { fileName: string; sizeBytes: number; mimeType: string },
+  ): Promise<AnalyzeBankStatementResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Bank statement analysis failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    if (
+      application.stage !== 'Info requested' ||
+      !(application.infoRequestItems ?? []).includes(BANK_STATEMENT_ITEM_ID)
+    ) {
+      throw new BadRequestException(
+        'No bank statement is currently requested on this application.',
+      );
+    }
+    if (
+      !(ACCEPTED_DOCUMENT_TYPES as readonly string[]).includes(dto.mimeType)
+    ) {
+      return {
+        ok: false,
+        error: 'Upload a PDF, JPG, or PNG file.',
+      };
+    }
+    const limitBytes = DOCUMENT_SIZE_LIMIT_MB * 1024 * 1024;
+    if (dto.sizeBytes > limitBytes) {
+      return {
+        ok: false,
+        error: `This file is ${(dto.sizeBytes / (1024 * 1024)).toFixed(1)} MB. The limit is ${DOCUMENT_SIZE_LIMIT_MB} MB.`,
+      };
+    }
+    // Simulated virus scan - same stand-in as uploadDocument()'s; always
+    // resolves clean, synchronously, since no real scanner is wired up yet.
+    const analysis = simulateBankStatementAnalysis(
+      application.income,
+      application.obligations,
+      application.amount,
+    );
+    const written = await this.writeBankStatementAnalysis(
+      applicationId,
+      application.bankStatementAnalysis,
+      analysis,
+    );
+    if (!written) {
+      return {
+        ok: false,
+        error:
+          'This application’s analysis changed in the meantime. Reload and try again.',
+      };
+    }
+    return { ok: true, analysis };
+  }
+
+  /** Same optimistic-concurrency principle as `writeDocuments()`, pinned to `bank_statement_analysis` instead. */
+  private async writeBankStatementAnalysis(
+    applicationId: string,
+    prev: BankStatementAnalysis | null,
+    next: BankStatementAnalysis,
+  ): Promise<boolean> {
+    const qb = this.applications
+      .createQueryBuilder()
+      .update(ApplicationEntity)
+      .set({ bankStatementAnalysis: next })
+      .where('id = :id', { id: applicationId });
+    if (prev === null) {
+      qb.andWhere('bank_statement_analysis IS NULL');
+    } else {
+      qb.andWhere('bank_statement_analysis = CAST(:prev AS jsonb)', {
+        prev: JSON.stringify(prev),
+      });
+    }
+    const result = await qb.execute();
+    return result.affected === 1;
   }
 
   /**

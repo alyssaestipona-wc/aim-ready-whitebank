@@ -225,6 +225,13 @@ export const activityEventSchema = z.object({
 export type ActivityEvent = z.infer<typeof activityEventSchema>
 
 /** `decision` is `z.unknown()` for the same ADR-0002 reason as `createApplicationSuccessSchema`. */
+export const documentChecklistItemSchema = z.object({
+  itemId: z.string().min(1),
+  label: z.string().min(1),
+  status: z.enum(['Missing', 'Received', 'Verified']),
+})
+export type DocumentChecklistItem = z.infer<typeof documentChecklistItemSchema>
+
 export const staffApplicationDetailSchema = z.object({
   id: z.string().min(1),
   tenantId: z.string().min(1),
@@ -253,6 +260,7 @@ export const staffApplicationDetailSchema = z.object({
     termsVersion: z.string().min(1),
   })),
   history: z.array(activityEventSchema),
+  documents: z.array(documentChecklistItemSchema),
 })
 export type StaffApplicationDetail = z.infer<typeof staffApplicationDetailSchema>
 
@@ -340,6 +348,26 @@ export const approvePreviewResponseSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string().min(1) }),
 ])
 export type ApprovePreviewResponse = z.infer<typeof approvePreviewResponseSchema>
+
+export const uploadDocumentRequestSchema = z.object({
+  itemId: z.string().min(1),
+  fileName: z.string().min(1),
+  sizeBytes: z.number().int().positive(),
+  mimeType: z.string().min(1),
+})
+export type UploadDocumentRequest = z.infer<typeof uploadDocumentRequestSchema>
+
+export const uploadDocumentResponseSchema = z.union([
+  z.object({ ok: z.literal(true), checklist: z.array(documentChecklistItemSchema) }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type UploadDocumentResponse = z.infer<typeof uploadDocumentResponseSchema>
+
+export const verifyDocumentResponseSchema = z.union([
+  z.object({ ok: z.literal(true), checklist: z.array(documentChecklistItemSchema) }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type VerifyDocumentResponse = z.infer<typeof verifyDocumentResponseSchema>
 
 export const tenantConfigResponseSchema = z.object({
   killSwitch: z.boolean(),

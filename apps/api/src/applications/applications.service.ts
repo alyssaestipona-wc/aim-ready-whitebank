@@ -31,6 +31,7 @@ import { BorrowerProfileEntity } from './borrower-profile.entity';
 import {
   ApplicationEntity,
   type ApplicationStage,
+  type DocumentItem,
   type Recommendation,
 } from './application.entity';
 import { ConsentEntity, type ConsentKind } from './consent.entity';
@@ -43,11 +44,14 @@ import type { RecommendApplicationDto } from './dto/recommend-application.dto';
 import {
   PRODUCTS,
   POLICY,
+  ACCEPTED_DOCUMENT_TYPES,
   APPROVER_AUTHORITY,
   DECLINE_REASON_CODES,
+  DOCUMENT_SIZE_LIMIT_MB,
   GRADE_RATE,
   OVERRIDE_REASON_CODES,
   OVERRIDE_THRESHOLD,
+  requiredDocumentItems,
   SLA_HOURS,
 } from './policy';
 
@@ -129,6 +133,20 @@ export type ApprovalsSummary = {
 export type ApprovePreviewResult =
   { ok: true; monthlyPayment: number } | { ok: false; error: string };
 
+export type DocumentChecklistItem = {
+  itemId: string;
+  label: string;
+  status: 'Missing' | 'Received' | 'Verified';
+};
+
+export type UploadDocumentResult =
+  | { ok: true; checklist: DocumentChecklistItem[] }
+  | { ok: false; error: string };
+
+export type VerifyDocumentResult =
+  | { ok: true; checklist: DocumentChecklistItem[] }
+  | { ok: false; error: string };
+
 export type PickApplicationResult = { ok: true } | { ok: false; error: string };
 
 export type RecommendApplicationResult =
@@ -161,6 +179,7 @@ export type StaffApplicationDetail = {
   decidedAt: Date | null;
   consents: { kind: ConsentKind; capturedAt: Date; termsVersion: string }[];
   history: ActivityEvent[];
+  documents: DocumentChecklistItem[];
 };
 
 /**
@@ -554,6 +573,7 @@ export class ApplicationsService {
     if (!UUID_RE.test(id)) throw new NotFoundException();
     let application: ApplicationEntity | null;
     let consentRows: ConsentEntity[];
+    let profile: BorrowerProfileEntity | null;
     try {
       application = await this.applications.findOne({ where: { id } });
       consentRows = application
@@ -561,6 +581,11 @@ export class ApplicationsService {
             where: { applicationId: application.id },
           })
         : [];
+      profile = application
+        ? await this.profiles.findOne({
+            where: { userId: application.borrowerId, tenantId },
+          })
+        : null;
     } catch (err) {
       this.logger.error(
         'Application detail failed: store unreachable',
@@ -604,7 +629,31 @@ export class ApplicationsService {
         termsVersion: c.termsVersion,
       })),
       history: activityHistory(application, consentRows),
+      documents: this.checklistFor(
+        profile?.stable ?? true,
+        application.documents,
+      ),
     };
+  }
+
+  /**
+   * Merges the seeded required items with whatever's actually been
+   * uploaded - an item with no entry in `documents` is `Missing`. Computed
+   * on read, never stored, same principle as `slaHoursLeft()`.
+   */
+  private checklistFor(
+    stable: boolean,
+    documents: DocumentItem[] | null,
+  ): DocumentChecklistItem[] {
+    const uploaded = documents ?? [];
+    return requiredDocumentItems(stable).map((item) => {
+      const found = uploaded.find((d) => d.itemId === item.itemId);
+      return {
+        itemId: item.itemId,
+        label: item.label,
+        status: found ? found.status : 'Missing',
+      };
+    });
   }
 
   /**
@@ -813,6 +862,210 @@ export class ApplicationsService {
         recommendation.tenor,
         GRADE_RATE[grade],
       ),
+    };
+  }
+
+  /**
+   * An officer uploads a document for one of the application's own
+   * checklist items (metadata only - see design.md of `document-checklist`
+   * for why no real file bytes are stored). Validates type/size before
+   * running the simulated scan and marking the item Received.
+   */
+  async uploadDocument(
+    user: SessionUser,
+    applicationId: string,
+    dto: {
+      itemId: string;
+      fileName: string;
+      sizeBytes: number;
+      mimeType: string;
+    },
+  ): Promise<UploadDocumentResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    let profile: BorrowerProfileEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+      profile = application
+        ? await this.profiles.findOne({
+            where: {
+              userId: application.borrowerId,
+              tenantId: user.tenantId,
+            },
+          })
+        : null;
+    } catch (err) {
+      this.logger.error(
+        'Document upload failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    if (!OPEN_STAGES.includes(application.stage)) {
+      throw new BadRequestException(
+        'This application is closed; its documents can no longer change.',
+      );
+    }
+    const required = requiredDocumentItems(profile?.stable ?? true);
+    const item = required.find((i) => i.itemId === dto.itemId);
+    if (!item) {
+      throw new BadRequestException(
+        'This item is not on the application’s own checklist.',
+      );
+    }
+    if (
+      !(ACCEPTED_DOCUMENT_TYPES as readonly string[]).includes(dto.mimeType)
+    ) {
+      return {
+        ok: false,
+        error: 'Upload a PDF, JPG, or PNG file.',
+      };
+    }
+    const limitBytes = DOCUMENT_SIZE_LIMIT_MB * 1024 * 1024;
+    if (dto.sizeBytes > limitBytes) {
+      return {
+        ok: false,
+        error: `This file is ${(dto.sizeBytes / (1024 * 1024)).toFixed(1)} MB. The limit is ${DOCUMENT_SIZE_LIMIT_MB} MB.`,
+      };
+    }
+    // Simulated virus scan - every external check in this pipeline (bureau,
+    // eKYC, AML) is a simulated provider behind the same kind of call;
+    // this one always resolves clean, synchronously, since no real scanner
+    // is wired up yet (see design.md).
+    const uploaded: DocumentItem = {
+      itemId: item.itemId,
+      label: item.label,
+      status: 'Received',
+      fileName: dto.fileName,
+      sizeBytes: dto.sizeBytes,
+      mimeType: dto.mimeType,
+      uploadedAt: new Date().toISOString(),
+      verifiedAt: null,
+    };
+    const existing = (application.documents ?? []).filter(
+      (d) => d.itemId !== item.itemId,
+    );
+    const documents = [...existing, uploaded];
+    const written = await this.writeDocuments(
+      applicationId,
+      application.documents,
+      documents,
+    );
+    if (!written) {
+      return {
+        ok: false,
+        error:
+          'This application’s documents changed in the meantime. Reload and try again.',
+      };
+    }
+    return {
+      ok: true,
+      checklist: this.checklistFor(profile?.stable ?? true, documents),
+    };
+  }
+
+  /**
+   * Guards against two concurrent writers computing conflicting replacement
+   * arrays from the same stale read (e.g. one officer uploading one item
+   * while another uploads a different item moments later) - pins the write
+   * to the exact `documents` value just read, the same optimistic-
+   * concurrency principle `decide()`'s own `recommendation ->> 'recommendedAt'`
+   * pin already uses for a different column. `false` means another request
+   * already changed the documents array first; the caller is asked to
+   * reload and retry rather than silently losing the earlier write.
+   */
+  private async writeDocuments(
+    applicationId: string,
+    prevDocuments: DocumentItem[] | null,
+    next: DocumentItem[],
+  ): Promise<boolean> {
+    const qb = this.applications
+      .createQueryBuilder()
+      .update(ApplicationEntity)
+      .set({ documents: next })
+      .where('id = :id', { id: applicationId });
+    if (prevDocuments === null) {
+      qb.andWhere('documents IS NULL');
+    } else {
+      qb.andWhere('documents = CAST(:prev AS jsonb)', {
+        prev: JSON.stringify(prevDocuments),
+      });
+    }
+    const result = await qb.execute();
+    return result.affected === 1;
+  }
+
+  /**
+   * An officer moves a Received checklist item to Verified. Refused for
+   * any other current status (Missing or already Verified).
+   */
+  async verifyDocument(
+    user: SessionUser,
+    applicationId: string,
+    itemId: string,
+  ): Promise<VerifyDocumentResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    let profile: BorrowerProfileEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+      profile = application
+        ? await this.profiles.findOne({
+            where: {
+              userId: application.borrowerId,
+              tenantId: user.tenantId,
+            },
+          })
+        : null;
+    } catch (err) {
+      this.logger.error(
+        'Document verify failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    const documents = application.documents ?? [];
+    const target = documents.find((d) => d.itemId === itemId);
+    if (!target || target.status !== 'Received') {
+      return {
+        ok: false,
+        error: 'Only a received document can be verified.',
+      };
+    }
+    const updated = documents.map((d) =>
+      d.itemId === itemId
+        ? {
+            ...d,
+            status: 'Verified' as const,
+            verifiedAt: new Date().toISOString(),
+          }
+        : d,
+    );
+    const written = await this.writeDocuments(
+      applicationId,
+      documents,
+      updated,
+    );
+    if (!written) {
+      return {
+        ok: false,
+        error:
+          'This application’s documents changed in the meantime. Reload and try again.',
+      };
+    }
+    return {
+      ok: true,
+      checklist: this.checklistFor(profile?.stable ?? true, updated),
     };
   }
 

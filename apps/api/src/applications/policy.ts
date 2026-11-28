@@ -171,6 +171,35 @@ export const SLA_HOURS: Partial<Record<ApplicationStage, number>> = {
  */
 export const OVERRIDE_THRESHOLD = toCentavos(50000);
 
+/** Lifted verbatim from `apps/web`'s own simulated `UPLOAD_LIMIT_MB`. */
+export const DOCUMENT_SIZE_LIMIT_MB = 10;
+
+/** Matches the accepted-types note on the simulated upload screen: "PDF, JPG or PNG". */
+export const ACCEPTED_DOCUMENT_TYPES = [
+  'application/pdf',
+  'image/jpeg',
+  'image/png',
+] as const;
+
+/**
+ * Seeded per-product/applicant-type checklist - not yet tenant
+ * configuration (see design.md of `document-checklist`), same honesty this
+ * codebase already applies to `APPROVER_AUTHORITY`/`GRADE_RATE`. Mirrors
+ * the simulated console's own `docs` seeding exactly
+ * (`apps/backoffice/src/mock/seed.ts`: `b.stable ? "Payslip" : "Business permit"`).
+ */
+export function requiredDocumentItems(
+  stable: boolean,
+): { itemId: string; label: string }[] {
+  return [
+    { itemId: 'gov-id', label: 'Government ID' },
+    {
+      itemId: 'income-proof',
+      label: stable ? 'Payslip' : 'Business permit',
+    },
+  ];
+}
+
 /**
  * Re-exported from `@aim-ready/contracts` - the single shared source of
  * truth for these seeded lists, so apps/api's validation whitelist and

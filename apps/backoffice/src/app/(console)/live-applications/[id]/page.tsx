@@ -18,6 +18,8 @@ import {
   requestInfo,
   resolveInfo,
   returnToOfficer,
+  uploadDocument,
+  verifyDocument,
 } from "@/mock/actions/applications"
 
 const INFO_REQUEST_ITEM_LABELS = new Map<string, string>(INFO_REQUEST_ITEMS)
@@ -72,6 +74,10 @@ export default function LiveApplicationDetailPage() {
   const [recNote, setRecNote] = React.useState("")
   const [approveOpen, setApproveOpen] = React.useState(false)
   const [approvePreview, setApprovePreview] = React.useState<{ monthlyPayment: number } | { error: string } | null>(null)
+  const [uploadItemId, setUploadItemId] = React.useState("")
+  const [uploadChoice, setUploadChoice] = React.useState<"" | "ok" | "type" | "size">("")
+  const [uploadError, setUploadError] = React.useState("")
+  const [documentBusy, setDocumentBusy] = React.useState<string | null>(null)
 
   const load = React.useCallback(async () => {
     const res = await getApplication(params.id)
@@ -258,6 +264,49 @@ export default function LiveApplicationDetailPage() {
     }
   }
 
+  const UPLOAD_CHOICES: Record<"ok" | "type" | "size", { fileName: string; sizeBytes: number; mimeType: string }> = {
+    ok: { fileName: "id_front.pdf", sizeBytes: 2_400_000, mimeType: "application/pdf" },
+    type: { fileName: "id_photo.heic", sizeBytes: 3_100_000, mimeType: "image/heic" },
+    size: { fileName: "id_scan.pdf", sizeBytes: 41 * 1024 * 1024, mimeType: "application/pdf" },
+  }
+
+  async function uploadSelected() {
+    if (!uploadItemId || !uploadChoice) {
+      setUploadError("Choose an item and a file.")
+      return
+    }
+    setUploadError("")
+    setDocumentBusy(uploadItemId)
+    try {
+      const res = await uploadDocument(params.id, { itemId: uploadItemId, ...UPLOAD_CHOICES[uploadChoice] })
+      if (!res.ok) {
+        setUploadError(res.error)
+        return
+      }
+      setUploadItemId("")
+      setUploadChoice("")
+      toast("Document received.")
+      await load()
+    } finally {
+      setDocumentBusy(null)
+    }
+  }
+
+  async function verifySelected(itemId: string) {
+    setDocumentBusy(itemId)
+    try {
+      const res = await verifyDocument(params.id, itemId)
+      if (!res.ok) {
+        toast(res.error, "bad")
+        return
+      }
+      toast("Document verified.")
+      await load()
+    } finally {
+      setDocumentBusy(null)
+    }
+  }
+
   if (error) return <p role="alert">{error}</p>
   if (!data) return <p>Loading…</p>
 
@@ -267,6 +316,7 @@ export default function LiveApplicationDetailPage() {
   const canDecide = role === "approver" && data.stage === "Approval" && data.recommendation !== null
   const canRequestInfo = role === "officer" && data.stage === "Review"
   const canResolveInfo = role === "officer" && data.stage === "Info requested"
+  const canManageDocuments = role === "officer"
 
   return (
     <>
@@ -466,6 +516,61 @@ export default function LiveApplicationDetailPage() {
               ))}
             </tbody>
           </table>
+        )}
+      </Card>
+      <Card>
+        <h2>Documents</h2>
+        <table>
+          <thead>
+            <tr>
+              <th>Item</th>
+              <th>Status</th>
+              {canManageDocuments && <th />}
+            </tr>
+          </thead>
+          <tbody>
+            {data.documents.map((d) => (
+              <tr key={d.itemId}>
+                <td>{d.label}</td>
+                <td>
+                  <Badge variant={d.status === "Verified" ? "ok" : d.status === "Received" ? "warn" : "neutral"}>{d.status}</Badge>
+                </td>
+                {canManageDocuments && (
+                  <td>
+                    {d.status === "Received" && (
+                      <Button size="sm" disabled={documentBusy === d.itemId} onClick={() => verifySelected(d.itemId)}>
+                        Verify
+                      </Button>
+                    )}
+                  </td>
+                )}
+              </tr>
+            ))}
+          </tbody>
+        </table>
+        {canManageDocuments && (
+          <>
+            <NativeSelect aria-label="Checklist item" value={uploadItemId} onChange={(e) => setUploadItemId(e.target.value)}>
+              <NativeSelectOption value="">Choose an item…</NativeSelectOption>
+              {data.documents
+                .filter((d) => d.status === "Missing")
+                .map((d) => (
+                  <NativeSelectOption key={d.itemId} value={d.itemId}>
+                    {d.label}
+                  </NativeSelectOption>
+                ))}
+            </NativeSelect>
+            <NativeSelect aria-label="File" value={uploadChoice} onChange={(e) => setUploadChoice(e.target.value as typeof uploadChoice)}>
+              <NativeSelectOption value="">Select a file</NativeSelectOption>
+              <NativeSelectOption value="ok">id_front.pdf · 2.4 MB</NativeSelectOption>
+              <NativeSelectOption value="type">id_photo.heic · 3.1 MB</NativeSelectOption>
+              <NativeSelectOption value="size">id_scan.pdf · 41 MB</NativeSelectOption>
+            </NativeSelect>
+            {uploadError && <p role="alert">{uploadError}</p>}
+            <Button disabled={!!documentBusy} onClick={() => uploadSelected()}>
+              Upload
+            </Button>
+          </>
         )}
       </Card>
       <Card>

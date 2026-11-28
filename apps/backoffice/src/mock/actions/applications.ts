@@ -12,6 +12,9 @@ import {
   returnToOfficerResponseSchema,
   staffApplicationDetailSchema,
   staffApplicationListResponseSchema,
+  uploadDocumentRequestSchema,
+  uploadDocumentResponseSchema,
+  verifyDocumentResponseSchema,
   type ApprovalsSummaryResponse,
   type ApprovePreviewResponse,
   type DecideApplicationRequest,
@@ -25,6 +28,9 @@ import {
   type ReturnToOfficerResponse,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
+  type UploadDocumentRequest,
+  type UploadDocumentResponse,
+  type VerifyDocumentResponse,
 } from "@aim-ready/contracts"
 
 import { API_BASE_URL } from "../constants"
@@ -209,6 +215,54 @@ export async function returnToOfficer(id: string): Promise<Result<ReturnToOffice
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = returnToOfficerResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: parsed.data }
+}
+
+export async function uploadDocument(
+  id: string,
+  dto: UploadDocumentRequest,
+): Promise<Result<UploadDocumentResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+  const requestParsed = uploadDocumentRequestSchema.safeParse(dto)
+  if (!requestParsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/documents`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(requestParsed.data),
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = uploadDocumentResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: parsed.data }
+}
+
+export async function verifyDocument(id: string, itemId: string): Promise<Result<VerifyDocumentResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(
+      `${API_BASE_URL}/applications/${encodeURIComponent(id)}/documents/${encodeURIComponent(itemId)}/verify`,
+      { method: "PATCH", headers: { Authorization: `Bearer ${token}` } },
+    )
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = verifyDocumentResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
   return { ok: true, data: parsed.data }

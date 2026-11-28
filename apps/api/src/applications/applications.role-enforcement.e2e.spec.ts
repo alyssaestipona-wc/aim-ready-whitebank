@@ -61,6 +61,8 @@ describe('Applications role enforcement (e2e)', () => {
     ['GET', '/applications/approvals-summary', 'officer'],
     ['GET', `/applications/${FAKE_ID}/approve-preview`, 'officer'],
     ['GET', `/applications/${FAKE_ID}/disclosure`, 'officer'],
+    ['POST', `/applications/${FAKE_ID}/documents`, 'approver'],
+    ['PATCH', `/applications/${FAKE_ID}/documents/gov-id/verify`, 'approver'],
   ])(
     '%s %s rejects a %s-role session with 401, and records the refusal',
     async (method, path, wrongRole) => {
@@ -71,7 +73,9 @@ describe('Applications role enforcement (e2e)', () => {
       const res = await (
         method === 'GET'
           ? request(server).get(path)
-          : request(server).patch(path).send({})
+          : method === 'POST'
+            ? request(server).post(path).send({})
+            : request(server).patch(path).send({})
       ).set('Authorization', `Bearer ${token}`);
 
       expect(res.status).toBe(401);

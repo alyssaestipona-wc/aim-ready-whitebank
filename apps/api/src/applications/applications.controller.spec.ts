@@ -67,4 +67,9 @@ describe('ApplicationsController roles', () => {
     expect(rolesOf(proto.approvalsSummary)).toEqual(['approver']);
     expect(rolesOf(proto.approvePreview)).toEqual(['approver']);
   });
+
+  it('restricts uploadDocument and verifyDocument to the officer role only, not every staff role', () => {
+    expect(rolesOf(proto.uploadDocument)).toEqual(['officer']);
+    expect(rolesOf(proto.verifyDocument)).toEqual(['officer']);
+  });
 });

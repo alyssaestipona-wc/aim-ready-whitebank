@@ -1,4 +1,6 @@
 import {
+  analyzeBankStatementRequestSchema,
+  analyzeBankStatementResponseSchema,
   approvalsSummarySchema,
   approvePreviewResponseSchema,
   decideApplicationRequestSchema,
@@ -16,6 +18,8 @@ import {
   uploadDocumentRequestSchema,
   uploadDocumentResponseSchema,
   verifyDocumentResponseSchema,
+  type AnalyzeBankStatementRequest,
+  type AnalyzeBankStatementResponse,
   type ApprovalsSummaryResponse,
   type ApprovePreviewResponse,
   type DecideApplicationRequest,
@@ -265,6 +269,33 @@ export async function verifyDocument(id: string, itemId: string): Promise<Result
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = verifyDocumentResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: parsed.data }
+}
+
+export async function analyzeBankStatement(
+  id: string,
+  dto: AnalyzeBankStatementRequest,
+): Promise<Result<AnalyzeBankStatementResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+  const requestParsed = analyzeBankStatementRequestSchema.safeParse(dto)
+  if (!requestParsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/analyze-bank-statement`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(requestParsed.data),
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = analyzeBankStatementResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
   return { ok: true, data: parsed.data }

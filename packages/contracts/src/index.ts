@@ -232,6 +232,17 @@ export const documentChecklistItemSchema = z.object({
 })
 export type DocumentChecklistItem = z.infer<typeof documentChecklistItemSchema>
 
+/** Simulated (DEC-3) - separate from `decision`, which stays immutable. See design.md of `bank-statement-analysis`. */
+export const bankStatementAnalysisSchema = z.object({
+  estimatedMonthlySalaryCredit: z.number().int(),
+  monthsOfCoverage: z.number().int(),
+  recurringObligations: z.number().int(),
+  averageDailyBalance: z.number().int(),
+  returnedItemsCount: z.number().int(),
+  recommendedAmount: z.number().int(),
+})
+export type BankStatementAnalysis = z.infer<typeof bankStatementAnalysisSchema>
+
 export const staffApplicationDetailSchema = z.object({
   id: z.string().min(1),
   tenantId: z.string().min(1),
@@ -261,6 +272,7 @@ export const staffApplicationDetailSchema = z.object({
   })),
   history: z.array(activityEventSchema),
   documents: z.array(documentChecklistItemSchema),
+  bankStatementAnalysis: bankStatementAnalysisSchema.nullable(),
 })
 export type StaffApplicationDetail = z.infer<typeof staffApplicationDetailSchema>
 
@@ -391,6 +403,19 @@ export const verifyDocumentResponseSchema = z.union([
 ])
 export type VerifyDocumentResponse = z.infer<typeof verifyDocumentResponseSchema>
 
+export const analyzeBankStatementRequestSchema = z.object({
+  fileName: z.string().min(1),
+  sizeBytes: z.number().int().positive(),
+  mimeType: z.string().min(1),
+})
+export type AnalyzeBankStatementRequest = z.infer<typeof analyzeBankStatementRequestSchema>
+
+export const analyzeBankStatementResponseSchema = z.union([
+  z.object({ ok: z.literal(true), analysis: bankStatementAnalysisSchema }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type AnalyzeBankStatementResponse = z.infer<typeof analyzeBankStatementResponseSchema>
+
 export const tenantConfigResponseSchema = z.object({
   killSwitch: z.boolean(),
   bureauDown: z.boolean(),
@@ -417,6 +442,9 @@ export const INFO_REQUEST_ITEMS = [
   ["ri3", "Latest income tax return"],
 ] as const
 export const INFO_REQUEST_ITEM_IDS = INFO_REQUEST_ITEMS.map(([id]) => id)
+
+/** The one info-request item `bank-statement-analysis` triggers a simulated analysis for. */
+export const BANK_STATEMENT_ITEM_ID = "ri1"
 
 /**
  * The seeded, fixed reason-code list for an officer's recommendation that

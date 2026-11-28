@@ -5,6 +5,7 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
+import { disclosure } from '@aim-ready/core';
 
 import { UserEntity } from '../users/user.entity';
 import { TenantConfigEntity } from '../tenant-config/tenant-config.entity';
@@ -17,9 +18,11 @@ import type { CreateApplicationDto } from './dto/create-application.dto';
 import {
   APPROVER_AUTHORITY,
   DECLINE_REASON_CODES,
+  GRADE_RATE,
   INFO_REQUEST_ITEM_IDS,
   OVERRIDE_REASON_CODES,
   OVERRIDE_THRESHOLD,
+  PRODUCTS,
   SLA_HOURS,
 } from './policy';
 
@@ -1342,6 +1345,177 @@ describe('ApplicationsService (integration)', () => {
       );
       await expect(
         brokenService.previewApproval(
+          user(),
+          '11111111-1111-1111-1111-111111111111',
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('disclosureForBorrower', () => {
+    const RECOMMENDER_ID = '55555555-5555-5555-5555-555555555555';
+
+    const inOffer = (
+      over: Partial<ApplicationEntity> = {},
+      recOver: Partial<Recommendation> = {},
+    ) =>
+      applications.save(
+        applications.create({
+          tenantId: TENANT_ID,
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          stage: 'Offer' as const,
+          decision: { outcome: 'refer', grade: 'A' } as never,
+          ...over,
+          recommendation: {
+            by: RECOMMENDER_ID,
+            decision: 'approve',
+            amount: 15_000_000,
+            tenor: 24,
+            reasonCode: null,
+            overrideLevel: null,
+            note: null,
+            recommendedAt: new Date().toISOString(),
+            ...recOver,
+          },
+        }),
+      );
+
+    it('computes the disclosure the same way @aim-ready/core itself would, writing nothing', async () => {
+      const app = await inOffer();
+      const result = await service.disclosureForBorrower(user(), app.id);
+      expect(result).toEqual(
+        disclosure({
+          principal: 15_000_000,
+          months: 24,
+          monthlyAddOnRatePct: GRADE_RATE.A,
+          feeRate: PRODUCTS.PL.feeRate,
+        }),
+      );
+      const stored = await applications.findOne({ where: { id: app.id } });
+      expect(stored?.stage).toBe('Offer');
+    });
+
+    it("uses the approved (recommendation) amount and tenor, not the application's original request, after a counter-offer", async () => {
+      const app = await inOffer(
+        { amount: 15_000_000, tenor: 24 },
+        { amount: 9_000_000, tenor: 12, decision: 'counter' },
+      );
+      const result = await service.disclosureForBorrower(user(), app.id);
+      expect(result).toEqual(
+        disclosure({
+          principal: 9_000_000,
+          months: 12,
+          monthlyAddOnRatePct: GRADE_RATE.A,
+          feeRate: PRODUCTS.PL.feeRate,
+        }),
+      );
+      expect(result.principal).not.toBe(15_000_000);
+    });
+
+    it('refuses an application not yet in Offer', async () => {
+      const app = await applications.save(
+        applications.create({
+          tenantId: TENANT_ID,
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          stage: 'Approval' as const,
+          decision: { outcome: 'refer', grade: 'A' } as never,
+          recommendation: null,
+        }),
+      );
+      await expect(
+        service.disclosureForBorrower(user(), app.id),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses an Offer-stage application with no recommendation', async () => {
+      const app = await applications.save(
+        applications.create({
+          tenantId: TENANT_ID,
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          stage: 'Offer' as const,
+          decision: { outcome: 'refer', grade: 'A' } as never,
+          recommendation: null,
+        }),
+      );
+      await expect(
+        service.disclosureForBorrower(user(), app.id),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('refuses an Offer-stage application with a recommendation but no grade', async () => {
+      const app = await inOffer({
+        decision: { outcome: 'refer', grade: null } as never,
+      });
+      await expect(
+        service.disclosureForBorrower(user(), app.id),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("refuses another borrower's application, same tenant, same as a missing one", async () => {
+      const other = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'disclosure-test-other@email.com',
+          passwordHash: 'unused-in-this-test',
+          appScope: 'borrower',
+          role: 'borrower',
+          name: 'Other Borrower',
+        }),
+      );
+      const app = await inOffer({ borrowerId: other.id });
+      await expect(
+        service.disclosureForBorrower(user(), app.id),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await consents.query('DELETE FROM consents WHERE application_id = $1', [
+        app.id,
+      ]);
+      await applications.query('DELETE FROM applications WHERE id = $1', [
+        app.id,
+      ]);
+      await users.query('DELETE FROM users WHERE id = $1', [other.id]);
+    });
+
+    it("refuses another tenant's application, same as a missing one", async () => {
+      const app = await inOffer();
+      await expect(
+        service.disclosureForBorrower(
+          { sub: borrowerId, tenantId: 'another-tenant' },
+          app.id,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        dataSource,
+        tenantConfig,
+      );
+      await expect(
+        brokenService.disclosureForBorrower(
           user(),
           '11111111-1111-1111-1111-111111111111',
         ),

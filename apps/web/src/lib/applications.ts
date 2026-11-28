@@ -1,6 +1,11 @@
 "use client"
 
-import { borrowerApplicationListResponseSchema, type BorrowerApplicationListItem } from "@aim-ready/contracts"
+import {
+  borrowerApplicationListResponseSchema,
+  borrowerDisclosureResponseSchema,
+  type BorrowerApplicationListItem,
+  type BorrowerDisclosureResponse,
+} from "@aim-ready/contracts"
 
 import { SESSION_COOKIE } from "@/mock"
 import { API_BASE_URL } from "@/mock/config"
@@ -17,6 +22,7 @@ import { API_BASE_URL } from "@/mock/config"
 type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
 const UNAVAILABLE_ERROR = "We can't load your applications right now. Try again shortly."
+const DISCLOSURE_UNAVAILABLE_ERROR = "We can't load your loan terms right now. Try again shortly."
 const SESSION_ERROR = "Your session has ended. Sign in again."
 
 export function getSessionToken(): string | null {
@@ -42,5 +48,25 @@ export async function listMyApplications(): Promise<Result<BorrowerApplicationLi
 
   const parsed = borrowerApplicationListResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+export async function getDisclosure(id: string): Promise<Result<BorrowerDisclosureResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/disclosure`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: DISCLOSURE_UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: DISCLOSURE_UNAVAILABLE_ERROR }
+  }
+
+  const parsed = borrowerDisclosureResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: DISCLOSURE_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

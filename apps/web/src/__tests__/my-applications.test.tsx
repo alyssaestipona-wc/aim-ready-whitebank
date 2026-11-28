@@ -1,4 +1,5 @@
 import { act, fireEvent, screen, waitFor } from "@testing-library/react"
+import userEvent from "@testing-library/user-event"
 import { beforeEach, describe, expect, it, vi } from "vitest"
 
 import MyApplicationsPage from "@/app/my-applications/page"
@@ -135,5 +136,70 @@ describe("my-applications (real)", () => {
     })
     expect(screen.getByText("Approved")).toBeInTheDocument()
     expect(screen.queryByText("Closed")).not.toBeInTheDocument()
+  })
+})
+
+const DISCLOSURE = {
+  principal: 9_000_000,
+  months: 12,
+  monthlyPayment: 787_500,
+  lastPayment: 787_500,
+  fee: 180_000,
+  netProceeds: 8_820_000,
+  totalOfPayments: 9_450_000,
+  financeCharge: 630_000,
+  effectiveRatePct: 19.56,
+}
+
+describe("loan terms (real disclosure)", () => {
+  beforeEach(() => resetAll())
+
+  it("does not show the loan-terms toggle for a non-Offer-stage application", async () => {
+    signIn()
+    mockFetchOnce(200, [ITEM])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByText(/We're reviewing your application/)).toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: "View loan terms" })).not.toBeInTheDocument()
+  })
+
+  it("fetches and shows the real disclosure for an Offer-stage application when opened", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Offer" }])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByRole("button", { name: "View loan terms" })).toBeInTheDocument())
+
+    mockFetchOnce(200, DISCLOSURE)
+    await userEvent.click(screen.getByRole("button", { name: "View loan terms" }))
+    await waitFor(() => expect(screen.getByText("₱90,000")).toBeInTheDocument())
+    expect(screen.getByText("19.56%")).toBeInTheDocument()
+    const lastCall = vi.mocked(fetch).mock.calls.at(-1) as [string, RequestInit]
+    expect(lastCall[0]).toContain("/applications/app-1/disclosure")
+  })
+
+  it("shows a distinct error when the disclosure fetch fails, without breaking the rest of the list", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Offer" }])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByRole("button", { name: "View loan terms" })).toBeInTheDocument())
+
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("network down"))
+    await userEvent.click(screen.getByRole("button", { name: "View loan terms" }))
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())
+    expect(screen.getByRole("alert")).toHaveTextContent("We can't load your loan terms right now.")
+    expect(screen.getByText("You're approved")).toBeInTheDocument()
+  })
+
+  it("hides the terms again when toggled closed", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Offer" }])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByRole("button", { name: "View loan terms" })).toBeInTheDocument())
+
+    mockFetchOnce(200, DISCLOSURE)
+    await userEvent.click(screen.getByRole("button", { name: "View loan terms" }))
+    await waitFor(() => expect(screen.getByText("₱90,000")).toBeInTheDocument())
+
+    await userEvent.click(screen.getByRole("button", { name: "Hide loan terms" }))
+    expect(screen.queryByText("₱90,000")).not.toBeInTheDocument()
   })
 })

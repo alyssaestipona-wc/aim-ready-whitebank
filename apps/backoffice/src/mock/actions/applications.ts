@@ -16,9 +16,11 @@ import {
   recommendApplicationResponseSchema,
   requestInfoRequestSchema,
   requestInfoResponseSchema,
+  resendSignatureRequestResponseSchema,
   resolveInfoResponseSchema,
   returnToOfficerResponseSchema,
   segregationOfDutiesResponseSchema,
+  signingQueueResponseSchema,
   staffApplicationDetailSchema,
   staffApplicationListResponseSchema,
   submitBookingRequestSchema,
@@ -45,6 +47,7 @@ import {
   type ResolveInfoResponse,
   type ReturnToOfficerResponse,
   type SegregationOfDutiesResponse,
+  type SigningQueueResponse,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
   type SubmitBookingRequest,
@@ -370,4 +373,28 @@ export async function getBookingReconciliation(): Promise<Result<BookingReconcil
   const parsed = bookingReconciliationResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
+}
+
+/** DOC-4's real "Documents and signing" status screen. */
+export async function getSigningQueue(): Promise<Result<SigningQueueResponse>> {
+  const r = await proxyFetch("/applications/signing-queue")
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : UNAVAILABLE_ERROR }
+  const parsed = signingQueueResponseSchema.safeParse(r.body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+/**
+ * Logs a follow-up on an unsigned closing document - there's no real
+ * e-signature provider behind this build to actually resend a
+ * notification through, so this just records that staff asked to nudge
+ * the borrower (see apps/api's own disclosure on `resendSignatureRequest()`).
+ */
+export async function resendSignatureRequest(id: string, itemId: string): Promise<Result<{ remindedAt: string }>> {
+  const r = await proxyFetch(`/applications/${encodeURIComponent(id)}/documents/${encodeURIComponent(itemId)}/resend`, { method: "PATCH" })
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : UNAVAILABLE_ERROR }
+  const parsed = resendSignatureRequestResponseSchema.safeParse(r.body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: { remindedAt: parsed.data.remindedAt } }
 }

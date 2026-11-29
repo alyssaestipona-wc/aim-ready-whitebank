@@ -83,6 +83,15 @@ export type DocumentItem = {
   uploadedAt: string;
   verifiedAt: string | null;
   storageKey: string | null;
+  /**
+   * Last time loan operations asked `resendSignatureRequest()` to nudge the
+   * borrower about this item - `null` until the first resend. There is no
+   * real notification channel behind this (borrower notifications are WF-6,
+   * not built) - it records that staff followed up, visible to other staff
+   * on the case, not an automatic message to the borrower. See design.md of
+   * `real-signing-status-screen`.
+   */
+  remindedAt: string | null;
 };
 
 @Entity({ name: 'applications' })

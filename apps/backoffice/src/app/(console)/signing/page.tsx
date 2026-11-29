@@ -1,73 +1,139 @@
 "use client"
 
-import { Button, Card, ListView, PageHeader, StatusPill, useToast } from "@aim-ready/ui"
+import { Button, Card, ListView, PageHeader, StatusPill, useToast, type ListColumn } from "@aim-ready/ui"
+import { formatPeso } from "@aim-ready/core"
+import type { SigningQueueItem } from "@aim-ready/contracts"
 import { useRouter } from "next/navigation"
+import * as React from "react"
 
-import { PRODUCT_FILTER, appText } from "@/components/app-list"
-import { useConsole } from "@/components/use-console"
-import { generateDocs, isReadOnly, peso } from "@/mock"
+import { isReadOnly, useSessionRole } from "@/mock"
+import { getSigningQueue, resendSignatureRequest } from "@/mock/actions/applications"
 
+type Row = { app: SigningQueueItem; doc: SigningQueueItem["documents"][number] }
+
+function toRows(items: SigningQueueItem[]): Row[] {
+  const rows: Row[] = []
+  for (const app of items) {
+    for (const doc of app.documents) {
+      if (doc.status === "Sent for signature") rows.push({ app, doc })
+    }
+  }
+  return rows
+}
+
+/**
+ * DOC-4's real "Documents and signing" status screen. Closing documents
+ * now generate and get a real cryptographic signature automatically via
+ * the borrower's own accept-offer/sign-documents flow (real-document-
+ * generation-and-storage) - there is nothing left to manually "generate
+ * and send" here. This screen exists so loan operations can see which
+ * documents are still awaiting the borrower's signature and log a
+ * follow-up; see design.md of `real-signing-status-screen` for why
+ * "resend" only records a timestamp rather than pretending to trigger a
+ * real notification that nothing in this build would actually send.
+ */
 export default function SigningPage() {
-  const ctx = useConsole()
   const router = useRouter()
+  const role = useSessionRole()
   const toast = useToast()
-  if (!ctx) return null
-  const ro = isReadOnly(ctx.role)
-  const list = ctx.s.apps.filter((a) => a.stage === "Documentation")
+  const ro = isReadOnly(role)
+  const [items, setItems] = React.useState<SigningQueueItem[] | null>(null)
+  const [error, setError] = React.useState<string | null>(null)
+  const [resending, setResending] = React.useState<string | null>(null)
+
+  function applyResult(res: Awaited<ReturnType<typeof getSigningQueue>>) {
+    if (res.ok) {
+      setItems(res.data)
+      setError(null)
+    } else {
+      setError(res.error)
+    }
+  }
+
+  React.useEffect(() => {
+    getSigningQueue().then(applyResult)
+  }, [])
+
+  async function load() {
+    applyResult(await getSigningQueue())
+  }
+
+  async function resend(applicationId: string, itemId: string) {
+    const key = `${applicationId}:${itemId}`
+    setResending(key)
+    const res = await resendSignatureRequest(applicationId, itemId)
+    setResending(null)
+    if (!res.ok) {
+      toast(res.error, "bad")
+      return
+    }
+    toast("Follow-up logged on the case")
+    await load()
+  }
+
+  const rows = items ? toRows(items) : null
+
+  const columns: ListColumn<Row>[] = [
+    {
+      header: "Applicant",
+      cell: (r) => (
+        <>
+          <b className="font-semibold text-strong">{r.app.borrowerName}</b>
+          <br />
+          <small className="mono text-muted-foreground">{r.app.id}</small>
+        </>
+      ),
+    },
+    { header: "Approved terms", cell: (r) => `${formatPeso(r.app.amount)} / ${r.app.tenor} mo` },
+    { header: "Document", cell: (r) => r.doc.label },
+    { header: "Status", cell: () => <StatusPill tone="warn">Sent · awaiting signature</StatusPill> },
+    {
+      header: "Last follow-up",
+      cell: (r) => (r.doc.remindedAt ? new Date(r.doc.remindedAt).toLocaleString() : <span className="text-muted-foreground">Never</span>),
+    },
+    {
+      header: "",
+      cell: (r) => (
+        <Button
+          size="sm"
+          variant="primary"
+          disabled={ro || resending === `${r.app.id}:${r.doc.itemId}`}
+          title={ro ? "Read-only access" : undefined}
+          onClick={async (e) => {
+            e.stopPropagation()
+            await resend(r.app.id, r.doc.itemId)
+          }}
+        >
+          Resend signature request
+        </Button>
+      ),
+    },
+  ]
+
   return (
     <>
-      <PageHeader eyebrow="Closing and booking" title="Documents and signing" description="Generate closing documents from templates and track e-signatures. Signed documents are stored with their signature certificate." />
+      <PageHeader
+        eyebrow="Closing and booking"
+        title="Documents and signing"
+        description="Closing documents generate and get a real cryptographic signature automatically once a borrower accepts an offer. This screen tracks which are still waiting on the borrower's signature, and lets loan operations log a follow-up."
+      />
       <Card>
-        <ListView
-          label="Documents and signing"
-          items={list}
-          filters={[
-            { key: "st", label: "Status", options: [["sent", "Sent · awaiting signature"], ["new", "Not generated yet"]], test: (a, v) => (v === "sent" ? a.borrowerPending === "sign" : a.borrowerPending !== "sign") },
-            PRODUCT_FILTER,
-          ]}
-          searchPlaceholder="Search name or case ID"
-          searchText={appText}
-          rowKey={(a) => a.id}
-          onRowActivate={(a) => router.push(`/applications/${a.id}`)}
-          emptyMessage="No documents in progress"
-          columns={[
-            {
-              header: "Applicant",
-              cell: (a) => (
-                <>
-                  <b className="font-semibold text-strong">{a.name}</b>
-                  <br />
-                  <small className="mono text-muted-foreground">{a.id}</small>
-                </>
-              ),
-            },
-            { header: "Approved terms", cell: (a) => (a.offer ? `${peso(a.offer.amount)} / ${a.offer.tenor} mo` : "—") },
-            { header: "Documents", cell: (a) => (a.borrowerPending === "sign" ? "Agreement, promissory note" : <span className="text-muted-foreground">Not generated</span>) },
-            { header: "Borrower", cell: (a) => (a.borrowerPending === "sign" ? <StatusPill tone="warn">Sent · awaiting signature</StatusPill> : <StatusPill tone="info">Accepted offer</StatusPill>) },
-            {
-              header: "",
-              cell: (a) =>
-                a.borrowerPending === "sign" ? (
-                  <span className="text-muted-foreground">Open case</span>
-                ) : (
-                  <Button
-                    size="sm"
-                    variant="primary"
-                    disabled={ro}
-                    title={ro ? "Read-only access" : undefined}
-                    onClick={async (e) => {
-                      e.stopPropagation()
-                      const r = await generateDocs(a.id)
-                      if (!r.ok) toast(r.error, "bad")
-                      else if (r.toast) toast(r.toast)
-                    }}
-                  >
-                    Generate and send
-                  </Button>
-                ),
-            },
-          ]}
-        />
+        {error ? (
+          <p role="alert">{error}</p>
+        ) : rows === null ? (
+          <p>Loading…</p>
+        ) : (
+          <ListView
+            label="Documents and signing"
+            items={rows}
+            searchPlaceholder="Search name or case ID"
+            searchText={(r) => `${r.app.borrowerName} ${r.app.id}`}
+            rowKey={(r) => `${r.app.id}:${r.doc.itemId}`}
+            onRowActivate={(r) => router.push(`/live-applications/${r.app.id}`)}
+            emptyMessage="No documents awaiting a signature"
+            columns={columns}
+          />
+        )}
       </Card>
     </>
   )

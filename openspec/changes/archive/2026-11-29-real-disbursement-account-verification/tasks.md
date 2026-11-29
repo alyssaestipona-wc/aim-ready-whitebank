@@ -5,4 +5,4 @@
 - [x] 3. Unit/integration tests in `apps/api`: verification succeeds when the outage flag is off; submission is refused (and stage unchanged) when the flag is on; existing KYC-validity and booking tests still pass.
 - [x] 4. Run `spec-review` against `application-intake` and `core-banking` deltas.
 - [x] 5. Fresh-session `code-review`.
-- [ ] 6. `openspec-archive-change` (sync specs).
+- [x] 6. `openspec-archive-change` (sync specs).

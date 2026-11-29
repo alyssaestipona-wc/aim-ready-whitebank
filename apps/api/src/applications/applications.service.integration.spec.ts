@@ -2784,7 +2784,9 @@ describe('ApplicationsService (integration)', () => {
       ]);
       const res = await service.bookingChecklist(user(), appId);
       if (!res.ok) throw new Error('expected success');
-      const kyc = res.items.find((i) => i.label === 'KYC valid within 12 months');
+      const kyc = res.items.find(
+        (i) => i.label === 'KYC valid within 12 months',
+      );
       expect(kyc).toMatchObject({ pass: false });
     });
 

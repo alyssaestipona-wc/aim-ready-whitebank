@@ -271,6 +271,14 @@ export const borrowerDisclosureResponseSchema = z.object({
 })
 export type BorrowerDisclosureResponse = z.infer<typeof borrowerDisclosureResponseSchema>
 
+/** One resolved disbursement destination - see `real-disbursement-destination-config`'s design.md. */
+export const disbursementDestinationSchema = z.object({
+  type: z.enum(["borrower_account", "third_party"]),
+  ref: z.string().min(1),
+  label: z.string().min(1),
+  amount: z.number().int(),
+})
+
 /** A booked loan account, matching `apps/api`'s `core-banking` module's `LoanAccount` shape. */
 export const loanAccountSchema = z.object({
   id: z.string().min(1),
@@ -280,7 +288,7 @@ export const loanAccountSchema = z.object({
   tenor: z.number().int(),
   grade: z.enum(["A", "B", "C", "D", "E"]),
   monthlyPayment: z.number().int(),
-  disbTo: z.string().min(1),
+  disbursements: z.array(disbursementDestinationSchema).min(1),
   status: z.literal("Active"),
   disbursedAt: z.string().min(1),
 })
@@ -295,6 +303,11 @@ export const loanTransactionSchema = z.object({
   type: z.literal("disbursement"),
   amount: z.number().int(),
   at: z.string().min(1),
+  to: z.object({
+    type: z.enum(["borrower_account", "third_party"]),
+    ref: z.string().min(1),
+    label: z.string().min(1),
+  }),
 })
 
 /**

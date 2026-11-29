@@ -9,8 +9,12 @@ import { QueryFailedError, Repository } from 'typeorm';
 
 import { disclosure, type AdapterMode, type Grade } from '@aim-ready/core';
 
-import { GRADE_RATE } from '../applications/policy';
+import { GRADE_RATE, PRODUCTS, type ProductCode } from '../applications/policy';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
+import {
+  resolveDisbursements,
+  type ResolvedDisbursement,
+} from './disbursement';
 import { LoanAccountEntity } from './loan-account.entity';
 
 const POSTGRES_UNIQUE_VIOLATION = '23505';
@@ -19,6 +23,7 @@ export type CreateLoanAccountInput = {
   tenantId: string;
   applicationId: string;
   borrowerId: string;
+  productCode: ProductCode;
   principal: number;
   tenor: number;
   grade: Grade;
@@ -32,7 +37,7 @@ export type LoanAccount = {
   tenor: number;
   grade: Grade;
   monthlyPayment: number;
-  disbTo: string;
+  disbursements: ResolvedDisbursement[];
   status: 'Active';
   disbursedAt: string;
 };
@@ -50,6 +55,7 @@ export type Transaction = {
   type: 'disbursement';
   amount: number;
   at: string;
+  to: { type: 'borrower_account' | 'third_party'; ref: string; label: string };
 };
 
 /**
@@ -130,10 +136,13 @@ export class CoreBankingService {
       tenor: input.tenor,
       grade: input.grade,
       monthlyPayment: payment,
-      // Simulated, deterministic placeholder - no real captured bank-account
-      // data exists anywhere in this system. Never caller-supplied, never
-      // presented as a verified real account number.
-      disbTo: `SIM-${input.borrowerId}`,
+      // Resolved entirely from the product's own configuration - never
+      // caller-supplied, never presented as a verified real account.
+      disbursements: resolveDisbursements(
+        PRODUCTS[input.productCode].disbursement,
+        input.principal,
+        input.borrowerId,
+      ),
       status: 'Active',
       disbursedAt: new Date(),
     });
@@ -170,9 +179,10 @@ export class CoreBankingService {
    * BKG-1's pre-booking disbursement-account-verification checklist item.
    * Simulated, deterministic: confirms the adapter can currently resolve a
    * disbursement destination for this borrower - the same `SIM-<borrowerId>`
-   * value `createAccount()` already derives as `disbTo` - without creating
-   * an account. Fails exactly when the tenant's `coreBankingDown` simulated
-   * outage flag is on, the same condition `createAccount()` already checks,
+   * value `createAccount()` would derive for a `borrower_account`
+   * destination - without creating an account. Fails exactly when the
+   * tenant's `coreBankingDown` simulated outage flag is on, the same
+   * condition `createAccount()` already checks,
    * so an outage is discoverable at submission time instead of only at the
    * checker step (BKG-4). Never presented as confirming a real account - see
    * design.md of `real-disbursement-account-verification`.
@@ -274,13 +284,12 @@ export class CoreBankingService {
     applicationId: string,
   ): Promise<Transaction[]> {
     const row = await this.findAccount(tenantId, applicationId);
-    return [
-      {
-        type: 'disbursement',
-        amount: row.principal,
-        at: row.disbursedAt.toISOString(),
-      },
-    ];
+    return row.disbursements.map((d) => ({
+      type: 'disbursement' as const,
+      amount: d.amount,
+      at: row.disbursedAt.toISOString(),
+      to: { type: d.type, ref: d.ref, label: d.label },
+    }));
   }
 
   private async findAccount(
@@ -316,7 +325,7 @@ export class CoreBankingService {
       tenor: row.tenor,
       grade: row.grade,
       monthlyPayment: row.monthlyPayment,
-      disbTo: row.disbTo,
+      disbursements: row.disbursements,
       status: row.status,
       disbursedAt: row.disbursedAt.toISOString(),
     };

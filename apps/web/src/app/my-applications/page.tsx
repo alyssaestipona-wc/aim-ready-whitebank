@@ -123,6 +123,14 @@ function LoanView({ applicationId }: { applicationId: string }) {
 
   const { account, schedule, netProceeds, effectiveRatePct } = state.data
   const pg = paginate(schedule, page, LOAN_SCHEDULE_PAGE_SIZE)
+  // One destination (the common case) keeps the single, net-of-fee
+  // "Released" line as before; a product configured to split disbursement
+  // across destinations shows each one's own raw amount instead, since net
+  // proceeds is a single aggregate figure, not attributed per destination.
+  const releasedRows: [string, string][] =
+    account.disbursements.length > 1
+      ? account.disbursements.map((d, i) => [`Released (${i + 1} of ${account.disbursements.length})`, `${formatPeso(d.amount)} to ${d.label}`])
+      : [["Released", `${formatPeso(netProceeds)} to ${account.disbursements[0]!.label}`]]
 
   return (
     <div className="mt-2.5">
@@ -136,7 +144,7 @@ function LoanView({ applicationId }: { applicationId: string }) {
       <BwList
         rows={[
           ["Loan", account.loanNo],
-          ["Released", `${formatPeso(netProceeds)} to ${account.disbTo}`],
+          ...releasedRows,
           ["Term", `${account.tenor} months`],
           ["Effective rate", `${effectiveRatePct.toFixed(2)}% a year`],
         ]}

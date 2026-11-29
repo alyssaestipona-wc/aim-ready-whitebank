@@ -4,6 +4,32 @@ import type { ApplicationStage } from './application.entity';
 
 export type ProductCode = 'PL' | 'SL';
 
+/**
+ * Where a product's disbursement goes - see `real-disbursement-
+ * destination-config`'s design.md. `borrower_account` is resolved to a
+ * simulated, deterministic value derived from the borrower's id (no real
+ * captured bank-account data exists anywhere); `third_party` carries its
+ * own configured reference and label.
+ */
+export type DisbursementDestination =
+  | { type: 'borrower_account' }
+  | { type: 'third_party'; ref: string; label: string };
+
+/**
+ * `split` divides one disbursement between exactly two destinations by
+ * percentage - see `resolveDisbursements()` for the rounding rule that
+ * keeps the two amounts summing exactly to the principal.
+ */
+export type DisbursementConfig =
+  | { mode: 'full'; destination: DisbursementDestination }
+  | {
+      mode: 'split';
+      splits: [
+        { destination: DisbursementDestination; pct: number },
+        { destination: DisbursementDestination; pct: number },
+      ];
+    };
+
 export type Product = {
   code: ProductCode;
   name: string;
@@ -12,6 +38,7 @@ export type Product = {
   tenorMin: number;
   tenorMax: number;
   feeRate: number;
+  disbursement: DisbursementConfig;
 };
 
 /**
@@ -31,6 +58,7 @@ export const PRODUCTS: Record<ProductCode, Product> = {
     tenorMin: 6,
     tenorMax: 36,
     feeRate: 0.02,
+    disbursement: { mode: 'full', destination: { type: 'borrower_account' } },
   },
   SL: {
     code: 'SL',
@@ -40,6 +68,7 @@ export const PRODUCTS: Record<ProductCode, Product> = {
     tenorMin: 6,
     tenorMax: 24,
     feeRate: 0.015,
+    disbursement: { mode: 'full', destination: { type: 'borrower_account' } },
   },
 };
 

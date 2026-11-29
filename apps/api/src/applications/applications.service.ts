@@ -82,6 +82,7 @@ import {
   requiredClosingDocumentItems,
   requiredDocumentItems,
   SLA_HOURS,
+  type ProductCode,
 } from './policy';
 
 const TERMS_VERSION = 'v3.2';
@@ -2905,6 +2906,7 @@ export class ApplicationsService {
       tenantId: user.tenantId,
       applicationId: application.id,
       borrowerId: application.borrowerId,
+      productCode: application.productCode as ProductCode,
       principal,
       tenor,
       grade,

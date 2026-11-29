@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import { NotFoundException } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
 
+import { PRODUCTS } from '../applications/policy';
 import { TenantConfigEntity } from '../tenant-config/tenant-config.entity';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
 import { LoanAccountEntity } from './loan-account.entity';
@@ -63,6 +64,7 @@ describe('CoreBankingService (integration)', () => {
       tenantId: TENANT_ID,
       applicationId: APPLICATION_ID,
       borrowerId: BORROWER_ID,
+      productCode: 'PL',
       principal: 15_000_000,
       tenor: 24,
       grade: 'A',
@@ -75,7 +77,14 @@ describe('CoreBankingService (integration)', () => {
       tenor: 24,
       grade: 'A',
       status: 'Active',
-      disbTo: `SIM-${BORROWER_ID}`,
+      disbursements: [
+        {
+          type: 'borrower_account',
+          ref: `SIM-${BORROWER_ID}`,
+          label: 'your Kalinaw account',
+          amount: 15_000_000,
+        },
+      ],
     });
     expect(result.account.monthlyPayment).toBeGreaterThan(0);
   });
@@ -85,6 +94,7 @@ describe('CoreBankingService (integration)', () => {
       tenantId: TENANT_ID,
       applicationId: APPLICATION_ID,
       borrowerId: BORROWER_ID,
+      productCode: 'PL',
       principal: 15_000_000,
       tenor: 24,
       grade: 'A',
@@ -93,6 +103,7 @@ describe('CoreBankingService (integration)', () => {
       tenantId: TENANT_ID,
       applicationId: APPLICATION_ID,
       borrowerId: BORROWER_ID,
+      productCode: 'PL',
       principal: 15_000_000,
       tenor: 24,
       grade: 'A',
@@ -123,7 +134,14 @@ describe('CoreBankingService (integration)', () => {
         tenor: 24,
         grade: 'A',
         monthlyPayment: 712_000,
-        disbTo: `SIM-${BORROWER_ID}`,
+        disbursements: [
+          {
+            type: 'borrower_account',
+            ref: `SIM-${BORROWER_ID}`,
+            label: 'your Kalinaw account',
+            amount: 15_000_000,
+          },
+        ],
         status: 'Active',
         disbursedAt: new Date(),
       }),
@@ -150,6 +168,7 @@ describe('CoreBankingService (integration)', () => {
       tenantId: TENANT_ID,
       applicationId: APPLICATION_ID,
       borrowerId: BORROWER_ID,
+      productCode: 'PL',
       principal: 15_000_000,
       tenor: 24,
       grade: 'A',
@@ -172,6 +191,7 @@ describe('CoreBankingService (integration)', () => {
       tenantId: TENANT_ID,
       applicationId: APPLICATION_ID,
       borrowerId: BORROWER_ID,
+      productCode: 'PL',
       principal: 15_000_000,
       tenor: 24,
       grade: 'A',
@@ -214,6 +234,7 @@ describe('CoreBankingService (integration)', () => {
       tenantId: TENANT_ID,
       applicationId: APPLICATION_ID,
       borrowerId: BORROWER_ID,
+      productCode: 'PL',
       principal: 15_000_000,
       tenor: 24,
       grade: 'A',
@@ -243,6 +264,7 @@ describe('CoreBankingService (integration)', () => {
       tenantId: TENANT_ID,
       applicationId: APPLICATION_ID,
       borrowerId: BORROWER_ID,
+      productCode: 'PL',
       principal: 15_000_000,
       tenor: 24,
       grade: 'A',
@@ -255,8 +277,103 @@ describe('CoreBankingService (integration)', () => {
     expect(transactions[0]).toMatchObject({
       type: 'disbursement',
       amount: 15_000_000,
+      to: { type: 'borrower_account', ref: `SIM-${BORROWER_ID}` },
     });
     expect(typeof transactions[0]?.at).toBe('string');
+  });
+
+  describe('disbursement-destination configuration (BKG-5)', () => {
+    const originalDisbursement = PRODUCTS.PL.disbursement;
+
+    afterEach(() => {
+      PRODUCTS.PL.disbursement = originalDisbursement;
+    });
+
+    it('pays a product configured for a third-party destination, not the borrower', async () => {
+      PRODUCTS.PL.disbursement = {
+        mode: 'full',
+        destination: {
+          type: 'third_party',
+          ref: 'ESCROW-ACME-01',
+          label: 'ACME Developer Escrow',
+        },
+      };
+      const result = await service.createAccount({
+        tenantId: TENANT_ID,
+        applicationId: APPLICATION_ID,
+        borrowerId: BORROWER_ID,
+        productCode: 'PL',
+        principal: 15_000_000,
+        tenor: 24,
+        grade: 'A',
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('expected success');
+      expect(result.account.disbursements).toEqual([
+        {
+          type: 'third_party',
+          ref: 'ESCROW-ACME-01',
+          label: 'ACME Developer Escrow',
+          amount: 15_000_000,
+        },
+      ]);
+    });
+
+    it('splits a product configured to split, with one transaction per destination', async () => {
+      PRODUCTS.PL.disbursement = {
+        mode: 'split',
+        splits: [
+          { destination: { type: 'borrower_account' }, pct: 70 },
+          {
+            destination: {
+              type: 'third_party',
+              ref: 'ESCROW-ACME-01',
+              label: 'ACME Developer Escrow',
+            },
+            pct: 30,
+          },
+        ],
+      };
+      const result = await service.createAccount({
+        tenantId: TENANT_ID,
+        applicationId: APPLICATION_ID,
+        borrowerId: BORROWER_ID,
+        productCode: 'PL',
+        principal: 15_000_000,
+        tenor: 24,
+        grade: 'A',
+      });
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('expected success');
+      expect(result.account.disbursements).toEqual([
+        {
+          type: 'borrower_account',
+          ref: `SIM-${BORROWER_ID}`,
+          label: 'your Kalinaw account',
+          amount: 10_500_000,
+        },
+        {
+          type: 'third_party',
+          ref: 'ESCROW-ACME-01',
+          label: 'ACME Developer Escrow',
+          amount: 4_500_000,
+        },
+      ]);
+
+      const transactions = await service.getTransactions(
+        TENANT_ID,
+        APPLICATION_ID,
+      );
+      expect(transactions).toHaveLength(2);
+      expect(transactions[0]).toMatchObject({
+        amount: 10_500_000,
+        to: { type: 'borrower_account' },
+      });
+      expect(transactions[1]).toMatchObject({
+        amount: 4_500_000,
+        to: { type: 'third_party', ref: 'ESCROW-ACME-01' },
+      });
+    });
   });
 
   describe('adapter conformance (IH-5)', () => {

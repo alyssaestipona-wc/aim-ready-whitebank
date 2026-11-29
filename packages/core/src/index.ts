@@ -241,7 +241,8 @@ export function simulateNewBorrowerProfile(): NewBorrowerProfile {
  * OCR or identity-verification provider exists anywhere in this codebase.
  * A fixed, deterministic 12-digit value derived from the borrower's own
  * id (same `SIM-`-style simulated-deterministic pattern already used for
- * `LoanAccountEntity.disbTo`), not a randomly generated one - consistent,
+ * a `borrower_account` disbursement destination's `ref`), not a randomly
+ * generated one - consistent,
  * reproducible test data. Call only once the borrower's real id is known
  * (after the `UserEntity` row is saved), not from `simulateNewBorrowerProfile()`
  * itself, which runs before that id exists.

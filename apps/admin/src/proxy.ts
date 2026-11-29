@@ -33,6 +33,9 @@ export function proxy(request: NextRequest) {
 }
 
 export const config = {
-  // Everything except Next internals and static files.
-  matcher: ["/((?!_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
+  // Everything except API routes (which verify the session cookie
+  // themselves - see app/api/auth/*/route.ts, app/api/proxy/[...path]/route.ts
+  // - and must stay reachable while signed out, e.g. /api/auth/login itself)
+  // and Next internals/static files.
+  matcher: ["/((?!api|_next/static|_next/image|favicon.ico|.*\\.(?:svg|png|jpg|jpeg|gif|webp|ico)$).*)"],
 }

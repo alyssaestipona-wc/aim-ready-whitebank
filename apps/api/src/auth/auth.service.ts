@@ -69,6 +69,10 @@ export class AuthService {
     if (user.appScope !== dto.appScope)
       return { ok: false, error: GENERIC_ERROR };
 
+    // A null hash means a branch officer provisioned this borrower and they
+    // haven't set a password yet (see `createBranchAssisted()`) - refuse
+    // before ever reaching bcrypt, never compare against a placeholder.
+    if (!user.passwordHash) return { ok: false, error: GENERIC_ERROR };
     const passwordOk = await bcrypt.compare(dto.password, user.passwordHash);
     if (!passwordOk) return { ok: false, error: GENERIC_ERROR };
 

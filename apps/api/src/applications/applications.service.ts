@@ -21,6 +21,7 @@ import {
   monthlyPayment,
   simulateBankStatementAnalysis,
   simulateDecision,
+  simulateNewBorrowerProfile,
   type AiRecommendation,
   type BankStatementAnalysis,
   type Disclosure,
@@ -40,7 +41,9 @@ import {
 import { ConsentEntity, type ConsentKind } from './consent.entity';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
+import { UserEntity } from '../users/user.entity';
 import type { CreateApplicationDto } from './dto/create-application.dto';
+import type { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
 import type { ListApplicationsDto } from './dto/list-applications.dto';
 import type { DecideApplicationDto } from './dto/decide-application.dto';
 import type { RequestInfoDto } from './dto/request-info.dto';
@@ -326,6 +329,8 @@ export class ApplicationsService {
     private readonly consents: Repository<ConsentEntity>,
     @InjectRepository(BorrowerProfileEntity)
     private readonly profiles: Repository<BorrowerProfileEntity>,
+    @InjectRepository(UserEntity)
+    private readonly users: Repository<UserEntity>,
     private readonly dataSource: DataSource,
     private readonly tenantConfig: TenantConfigService,
     private readonly auditLog: AuditLogService,
@@ -333,6 +338,24 @@ export class ApplicationsService {
 
   async create(
     user: SessionUser,
+    dto: CreateApplicationDto,
+  ): Promise<CreateApplicationResult> {
+    return this.submitApplication(user.sub, user.tenantId, dto);
+  }
+
+  /**
+   * Shared by the borrower's own real `create()` and the branch-officer
+   * `createBranchAssisted()` path (INT-2) - identical validation, decision
+   * pipeline and transaction, parameterized only by which real borrower id
+   * the application is filed against. Never called with an id the caller
+   * doesn't already have real authority over: `create()` passes the
+   * caller's own `sub`; `createBranchAssisted()` passes a borrower id it
+   * just provisioned or looked up itself, never one taken from request
+   * input on behalf of an already-authenticated borrower caller.
+   */
+  private async submitApplication(
+    borrowerId: string,
+    tenantId: string,
     dto: CreateApplicationDto,
   ): Promise<CreateApplicationResult> {
     const missing = (
@@ -366,17 +389,17 @@ export class ApplicationsService {
     let cfg: { killSwitch: boolean; bureauDown: boolean };
     try {
       profile = await this.profiles.findOne({
-        where: { userId: user.sub, tenantId: user.tenantId },
+        where: { userId: borrowerId, tenantId },
       });
       existing = await this.applications.findOne({
         where: {
-          tenantId: user.tenantId,
-          borrowerId: user.sub,
+          tenantId,
+          borrowerId,
           productCode: dto.product,
         },
         order: { createdAt: 'DESC' },
       });
-      cfg = await this.tenantConfig.get(user.tenantId);
+      cfg = await this.tenantConfig.get(tenantId);
     } catch (err) {
       this.logger.error(
         'Application submission failed: store unreachable',
@@ -423,8 +446,8 @@ export class ApplicationsService {
         async (manager) => {
           const application = await manager.save(
             manager.create(ApplicationEntity, {
-              tenantId: user.tenantId,
-              borrowerId: user.sub,
+              tenantId,
+              borrowerId,
               productCode: dto.product,
               amount: dto.amount,
               tenor: dto.tenor,
@@ -475,6 +498,119 @@ export class ApplicationsService {
       );
       throw new ServiceUnavailableException('application_service_unavailable');
     }
+  }
+
+  /**
+   * INT-2: a branch officer captures a walk-in application for a new-to-bank
+   * customer. Provisions (or, for a returning email, reuses) a real borrower
+   * identity exactly the way `AuthService.register()` does - same
+   * `simulateNewBorrowerProfile()` simulated eKYC/bureau/AML stand-in, same
+   * one-user-plus-one-profile transaction shape - except the officer chose
+   * no password on the customer's behalf, so `passwordHash` is left `null`
+   * (see `MakeUserPasswordHashNullable` migration and `AuthService.login()`'s
+   * refusal of a null-password account). The application itself then runs
+   * through the exact same `submitApplication()` pipeline as the digital
+   * channel. Every call is audit-logged against the acting officer,
+   * regardless of outcome, so a provisioned-account-plus-application pair is
+   * never anonymous.
+   *
+   * Customer-reference lookup/prefill from core banking, OCR, and the
+   * income-mismatch flag are explicit non-goals this round (see design.md) -
+   * this method only ever provisions a brand-new-to-this-tenant customer or
+   * reuses one by exact email match, nothing fancier.
+   */
+  async createBranchAssisted(
+    officer: SessionUser,
+    dto: CreateBranchApplicationDto,
+  ): Promise<CreateApplicationResult> {
+    const email = dto.customerEmail.trim().toLowerCase();
+    let borrowerId: string;
+    try {
+      const existingUser = await this.users.findOne({
+        where: { tenantId: officer.tenantId, email },
+      });
+      if (existingUser) {
+        borrowerId = existingUser.id;
+      } else {
+        const profileInput = simulateNewBorrowerProfile();
+        borrowerId = await this.dataSource.transaction(async (manager) => {
+          const saved = await manager.save(
+            UserEntity,
+            manager.create(UserEntity, {
+              tenantId: officer.tenantId,
+              email,
+              passwordHash: null,
+              appScope: 'borrower',
+              role: 'borrower',
+              name: dto.customerName,
+            }),
+          );
+          await manager.save(
+            BorrowerProfileEntity,
+            manager.create(BorrowerProfileEntity, {
+              userId: saved.id,
+              tenantId: officer.tenantId,
+              age: dto.customerAge,
+              bureau: profileInput.bureau,
+              yearsAsCustomer: 0,
+              stable: profileInput.stable,
+              sanctions: profileInput.sanctions,
+              defaulted: profileInput.defaulted,
+            }),
+          );
+          return saved.id;
+        });
+      }
+    } catch (err) {
+      if (
+        err instanceof QueryFailedError &&
+        (err as QueryFailedError & { code?: string }).code ===
+          POSTGRES_UNIQUE_VIOLATION
+      ) {
+        // Lost a race with a concurrent provision of the same email -
+        // re-read rather than fail the officer's submission outright.
+        const existingUser = await this.users.findOne({
+          where: { tenantId: officer.tenantId, email },
+        });
+        if (!existingUser) throw err;
+        borrowerId = existingUser.id;
+      } else {
+        this.logger.error(
+          'Branch-assisted customer provisioning failed: store unreachable',
+          err as Error,
+        );
+        throw new ServiceUnavailableException(
+          'application_service_unavailable',
+        );
+      }
+    }
+
+    const result = await this.submitApplication(
+      borrowerId,
+      officer.tenantId,
+      dto,
+    );
+
+    try {
+      await this.auditLog.record({
+        tenantId: officer.tenantId,
+        action: 'branch_application_submitted',
+        actorId: officer.sub,
+        actorEmail: officer.email ?? 'unknown',
+        actorRole: officer.role ?? 'unknown',
+        reason: 'branch_assisted_intake',
+        detail: {
+          borrowerId,
+          borrowerEmail: email,
+          ok: result.ok,
+          applicationId: result.ok ? result.applicationId : null,
+        },
+      });
+    } catch (err) {
+      this.logger.error('Audit log write failed', err as Error);
+    }
+
+    return result;
   }
 
   /**

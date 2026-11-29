@@ -9,7 +9,7 @@ export type SessionRole = AccessRole | "opssup"
 
 export type RouteKey =
   | "queues" | "sla" | "live-sla" | "approvals" | "live-approvals" | "live-matrix"
-  | "apps" | "new-app" | "intake" | "live-apps"
+  | "apps" | "new-app" | "intake" | "live-apps" | "live-new-app"
   | "signing" | "booking" | "disbursements" | "exceptions"
   | "dash-funnel" | "dash-sla" | "dash-decision" | "dash-reg"
   | "audit" | "consent" | "aml" | "related" | "governance" | "live-segregation"
@@ -40,6 +40,7 @@ export const NAV: NavGroup[] = [
       { key: "new-app", label: "New assisted application", path: "/applications/new", roles: ["branch", "officer"] },
       { key: "intake", label: "Email and file intake", path: "/intake", roles: ["branch", "officer", "compliance"] },
       { key: "live-apps", label: "Real applications", path: "/live-applications", roles: ["branch", "officer", "approver", "ops", "compliance", "risk"] },
+      { key: "live-new-app", label: "New branch application", path: "/live-applications/new", roles: ["branch", "officer"] },
     ],
   },
   {

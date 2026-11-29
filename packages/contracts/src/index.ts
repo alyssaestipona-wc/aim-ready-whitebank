@@ -150,6 +150,14 @@ export type CreateApplicationError = z.infer<typeof createApplicationErrorSchema
 export const createApplicationResponseSchema = z.union([createApplicationSuccessSchema, createApplicationErrorSchema])
 export type CreateApplicationResponse = CreateApplicationSuccess | CreateApplicationError
 
+/** INT-2: a branch officer captures a walk-in application for a new-to-bank customer. Response shape is the same `createApplicationResponseSchema`. */
+export const createBranchApplicationRequestSchema = createApplicationRequestSchema.extend({
+  customerEmail: z.string().email(),
+  customerName: z.string().min(1).max(100),
+  customerAge: z.number().int().min(18).max(100),
+})
+export type CreateBranchApplicationRequest = z.infer<typeof createBranchApplicationRequestSchema>
+
 /** A tenant-scoped staff list row. `outcome`/`grade` are read off the stored decision record. */
 export const staffApplicationListItemSchema = z.object({
   id: z.string().min(1),

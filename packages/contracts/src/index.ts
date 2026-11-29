@@ -36,14 +36,15 @@ export const sessionTokenPayloadSchema = z.object({
 })
 export type SessionTokenPayload = z.infer<typeof sessionTokenPayloadSchema>
 
-/** Decoded shape of the short-lived token binding a staff/admin login to its pending code step. */
+/**
+ * Decoded shape of the short-lived token binding a staff/admin login to its
+ * pending code step. Carries only an opaque `pendingId` - never the
+ * verification code itself, which lives server-side only (see
+ * apps/api/src/auth/pending-login.store.ts) - so a token holder can never
+ * recover the code by decoding this payload.
+ */
 export const pendingTokenPayloadSchema = z.object({
-  sub: z.string().min(1),
-  tenantId: z.string().min(1),
-  appScope: appScopeSchema,
-  role: roleSchema,
-  email: z.string().email(),
-  code: z.string().length(6),
+  pendingId: z.string().min(1),
   iat: z.number(),
   exp: z.number(),
 })

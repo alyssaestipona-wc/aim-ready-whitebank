@@ -9,6 +9,7 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { TokenService } from './token.service';
+import { PendingLoginStore } from './pending-login.store';
 import { SessionRoleGuard } from './guards/session-role.guard';
 
 @Module({
@@ -23,6 +24,7 @@ import { SessionRoleGuard } from './guards/session-role.guard';
   providers: [
     AuthService,
     TokenService,
+    PendingLoginStore,
     { provide: APP_GUARD, useClass: SessionRoleGuard },
   ],
   exports: [TokenService],

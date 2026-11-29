@@ -26,6 +26,7 @@ import {
   type CheckBookingResult,
   type ConsentRecordView,
   type DecideApplicationResult,
+  type LoanView,
   type PickApplicationResult,
   type RecommendApplicationResult,
   type RequestInfoResult,
@@ -382,6 +383,18 @@ export class ApplicationsController {
   ): Promise<Disclosure> {
     const user = req.user!;
     return this.applications.disclosureForBorrower(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
+    );
+  }
+
+  @Get(':id/loan')
+  loan(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+  ): Promise<LoanView> {
+    const user = req.user!;
+    return this.applications.loanForBorrower(
       { sub: user.sub, tenantId: user.tenantId },
       id,
     );

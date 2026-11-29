@@ -48,7 +48,12 @@ import {
 } from './consent.entity';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
-import { CoreBankingService } from '../core-banking/core-banking.service';
+import {
+  CoreBankingService,
+  type LoanAccount,
+  type ScheduleRow,
+  type Transaction,
+} from '../core-banking/core-banking.service';
 import { UserEntity } from '../users/user.entity';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import type { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
@@ -209,6 +214,18 @@ export type ConsentRecordView = {
   productCode: string;
   borrowerId: string;
   borrowerEmail: string;
+};
+
+/**
+ * `netProceeds`/`effectiveRatePct` are disclosure math, not core-banking
+ * adapter data - see `loanForBorrower()`'s own doc comment.
+ */
+export type LoanView = {
+  account: LoanAccount;
+  schedule: ScheduleRow[];
+  transactions: Transaction[];
+  netProceeds: number;
+  effectiveRatePct: number;
 };
 
 /**
@@ -1807,6 +1824,59 @@ export class ApplicationsService {
       feeRate:
         PRODUCTS[application.productCode as keyof typeof PRODUCTS].feeRate,
     });
+  }
+
+  /**
+   * SS-3 (real loan view, read live from core). The loan account, its
+   * schedule, and its transaction history are genuinely core-banking data,
+   * read via `CoreBankingService` unchanged. `netProceeds`/`effectiveRatePct`
+   * are NOT core-banking data - `LoanAccountEntity` stores no product/fee
+   * rate, so they're computed the same way `disclosureForBorrower()`
+   * computes them for the `Offer` stage: the shared `disclosure()`
+   * calculation applied to the loan account's own frozen
+   * `principal`/`tenor`/`grade` plus the application's own stored
+   * `productCode` (for `feeRate`). See real-loan-view's design.md.
+   */
+  async loanForBorrower(
+    user: SessionUser,
+    applicationId: string,
+  ): Promise<LoanView> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Loan view lookup failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (
+      !application ||
+      application.tenantId !== user.tenantId ||
+      application.borrowerId !== user.sub
+    ) {
+      throw new NotFoundException();
+    }
+    if (application.stage !== 'Disbursed') {
+      throw new BadRequestException('This application has no booked loan yet.');
+    }
+    const [account, schedule, transactions] = await Promise.all([
+      this.coreBanking.getAccount(user.tenantId, applicationId),
+      this.coreBanking.getSchedule(user.tenantId, applicationId),
+      this.coreBanking.getTransactions(user.tenantId, applicationId),
+    ]);
+    const { netProceeds, effectiveRatePct } = disclosure({
+      principal: account.principal,
+      months: account.tenor,
+      monthlyAddOnRatePct: GRADE_RATE[account.grade],
+      feeRate:
+        PRODUCTS[application.productCode as keyof typeof PRODUCTS].feeRate,
+    });
+    return { account, schedule, transactions, netProceeds, effectiveRatePct };
   }
 
   /**

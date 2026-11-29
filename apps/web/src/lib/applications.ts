@@ -6,6 +6,7 @@ import {
   borrowerApplicationListResponseSchema,
   borrowerDisclosureResponseSchema,
   estimateResponseSchema,
+  loanViewResponseSchema,
   signDocumentsResponseSchema,
   type AcceptOfferResponse,
   type ApplicationDraftResponse,
@@ -13,6 +14,7 @@ import {
   type BorrowerDisclosureResponse,
   type EstimateRequest,
   type EstimateResponse,
+  type LoanViewResponse,
   type SaveApplicationDraftRequest,
   type SignDocumentsResponse,
 } from "@aim-ready/contracts"
@@ -33,6 +35,7 @@ type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
 const UNAVAILABLE_ERROR = "We can't load your applications right now. Try again shortly."
 const DISCLOSURE_UNAVAILABLE_ERROR = "We can't load your loan terms right now. Try again shortly."
+const LOAN_UNAVAILABLE_ERROR = "We can't load your loan right now. Try again shortly."
 const OFFER_UNAVAILABLE_ERROR = "We couldn't accept your offer right now. Try again shortly."
 const SIGN_UNAVAILABLE_ERROR = "We couldn't sign your documents right now. Try again shortly."
 const SESSION_ERROR = "Your session has ended. Sign in again."
@@ -82,6 +85,27 @@ export async function getDisclosure(id: string): Promise<Result<BorrowerDisclosu
 
   const parsed = borrowerDisclosureResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: DISCLOSURE_UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+/** SS-3's real loan view - the account/schedule/transactions, and disclosure-computed release details, for a borrower's own `Disbursed`-stage application. */
+export async function getLoan(id: string): Promise<Result<LoanViewResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/loan`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: LOAN_UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: LOAN_UNAVAILABLE_ERROR }
+  }
+
+  const parsed = loanViewResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: LOAN_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 

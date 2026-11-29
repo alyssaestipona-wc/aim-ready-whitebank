@@ -2598,6 +2598,134 @@ describe('ApplicationsService (integration)', () => {
     });
   });
 
+  describe('loanForBorrower', () => {
+    const OTHER_BORROWER_ID = '88888888-8888-8888-8888-888888888888';
+
+    const ops = () => ({
+      ...user(),
+      sub: '66666666-6666-6666-6666-666666666666',
+      email: 'ops@kalinawbank.ph',
+      role: 'ops',
+    });
+    const opssup = () => ({
+      ...user(),
+      sub: '77777777-7777-7777-7777-777777777777',
+      email: 'opssup@kalinawbank.ph',
+      role: 'opssup',
+    });
+
+    const inDisbursed = async (key = 'bk-loan-1') => {
+      const created = await service.create(user(), validDto());
+      if (!created.ok) throw new Error('expected success');
+      const accepted = await service.acceptOffer(
+        user(),
+        created.applicationId,
+        {
+          acknowledged: true,
+        },
+      );
+      if (!accepted.ok) throw new Error('expected success');
+      const signed = await service.signClosingDocuments(
+        user(),
+        created.applicationId,
+        { typedName: 'Test Borrower', agree: true },
+      );
+      if (!signed.ok) throw new Error('expected success');
+      const submitted = await service.submitBooking(
+        ops(),
+        created.applicationId,
+        {
+          idempotencyKey: key,
+        },
+      );
+      if (!submitted.ok) throw new Error('expected success');
+      const checked = await service.checkBooking(
+        opssup(),
+        created.applicationId,
+      );
+      if (!checked.ok) throw new Error('expected success');
+      return created.applicationId;
+    };
+
+    it("returns the loan account, schedule, transactions, and disclosure's release details", async () => {
+      const appId = await inDisbursed();
+      const result = await service.loanForBorrower(user(), appId);
+      expect(result.account).toMatchObject({
+        applicationId: appId,
+        principal: 15_000_000,
+        tenor: 24,
+        status: 'Active',
+      });
+      expect(result.schedule.length).toBe(24);
+      expect(result.transactions).toEqual([
+        {
+          type: 'disbursement',
+          amount: 15_000_000,
+          at: result.account.disbursedAt,
+        },
+      ]);
+      const expected = disclosure({
+        principal: 15_000_000,
+        months: 24,
+        monthlyAddOnRatePct: GRADE_RATE[result.account.grade],
+        feeRate: PRODUCTS.PL.feeRate,
+      });
+      expect(result.netProceeds).toBe(expected.netProceeds);
+      expect(result.effectiveRatePct).toBeCloseTo(expected.effectiveRatePct, 6);
+    });
+
+    it('refuses an application not yet Disbursed', async () => {
+      const created = await service.create(user(), validDto());
+      if (!created.ok) throw new Error('expected success');
+      await expect(
+        service.loanForBorrower(user(), created.applicationId),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it("refuses another borrower's Disbursed application the same way as a missing one", async () => {
+      const appId = await inDisbursed('bk-loan-2');
+      await expect(
+        service.loanForBorrower(
+          { sub: OTHER_BORROWER_ID, tenantId: TENANT_ID },
+          appId,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("refuses a different tenant's Disbursed application the same way as a missing one", async () => {
+      const appId = await inDisbursed('bk-loan-3');
+      await expect(
+        service.loanForBorrower(
+          { sub: borrowerId, tenantId: 'another-tenant' },
+          appId,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        users,
+        drafts,
+        dataSource,
+        tenantConfig,
+        auditLog,
+        coreBanking,
+      );
+      await expect(
+        brokenService.loanForBorrower(
+          user(),
+          '11111111-1111-1111-1111-111111111111',
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
   describe('uploadDocument', () => {
     it('marks an item Received after an accepted upload', async () => {
       const result = await service.create(user(), validDto());

@@ -271,6 +271,47 @@ export const borrowerDisclosureResponseSchema = z.object({
 })
 export type BorrowerDisclosureResponse = z.infer<typeof borrowerDisclosureResponseSchema>
 
+/** A booked loan account, matching `apps/api`'s `core-banking` module's `LoanAccount` shape. */
+export const loanAccountSchema = z.object({
+  id: z.string().min(1),
+  applicationId: z.string().min(1),
+  loanNo: z.string().min(1),
+  principal: z.number().int(),
+  tenor: z.number().int(),
+  grade: z.enum(["A", "B", "C", "D", "E"]),
+  monthlyPayment: z.number().int(),
+  disbTo: z.string().min(1),
+  status: z.literal("Active"),
+  disbursedAt: z.string().min(1),
+})
+
+export const loanScheduleRowSchema = z.object({
+  period: z.number().int(),
+  payment: z.number().int(),
+  balance: z.number().int(),
+})
+
+export const loanTransactionSchema = z.object({
+  type: z.literal("disbursement"),
+  amount: z.number().int(),
+  at: z.string().min(1),
+})
+
+/**
+ * SS-3's real loan view. `account`/`schedule`/`transactions` are
+ * core-banking data; `netProceeds`/`effectiveRatePct` are disclosure math
+ * (computed from the account's own frozen terms), not core-banking data -
+ * see `real-loan-view`'s design.md.
+ */
+export const loanViewResponseSchema = z.object({
+  account: loanAccountSchema,
+  schedule: z.array(loanScheduleRowSchema),
+  transactions: z.array(loanTransactionSchema),
+  netProceeds: z.number().int(),
+  effectiveRatePct: z.number(),
+})
+export type LoanViewResponse = z.infer<typeof loanViewResponseSchema>
+
 /** The owning officer's recommendation on a `Review`-stage application, once made. */
 export const recommendationSchema = z.object({
   by: z.string().min(1),

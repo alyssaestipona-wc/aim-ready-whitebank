@@ -2811,14 +2811,17 @@ describe('ApplicationsService (integration)', () => {
     });
 
     it('lists a reverted failed booking with its failure reason, idempotency key, and attempt count', async () => {
-      await tenantConfigRepo.update(
-        { tenantId: TENANT_ID },
-        { coreBankingDown: true },
-      );
+      // Reach Pending checker while core banking is up (submitBooking's own
+      // disbursement-account-verification check would otherwise refuse the
+      // submission itself), then fail only the checker's account-creation step.
       const appId = await inBooking();
       await service.submitBooking(ops(), appId, {
         idempotencyKey: 'bk-exc-1',
       });
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
       await service.checkBooking(opssup(), appId);
 
       const exceptions = await service.bookingExceptions(TENANT_ID);
@@ -2831,18 +2834,31 @@ describe('ApplicationsService (integration)', () => {
     });
 
     it('attempt count increases across repeated failures and is preserved across resubmission', async () => {
-      await tenantConfigRepo.update(
-        { tenantId: TENANT_ID },
-        { coreBankingDown: true },
-      );
       const appId = await inBooking();
       await service.submitBooking(ops(), appId, {
         idempotencyKey: 'bk-exc-2a',
       });
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
       await service.checkBooking(opssup(), appId);
+
+      // Resubmitting also goes through submitBooking's own disbursement-
+      // account-verification check, so core banking must be back up for the
+      // resubmission itself, exactly as it is for the real "fix the outage,
+      // then resubmit" operator flow this simulates.
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: false },
+      );
       await service.submitBooking(ops(), appId, {
         idempotencyKey: 'bk-exc-2b',
       });
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
       await service.checkBooking(opssup(), appId);
 
       const stored = await applications.findOne({ where: { id: appId } });
@@ -2870,14 +2886,14 @@ describe('ApplicationsService (integration)', () => {
       const checked = await service.checkBooking(opssup(), disbursedId);
       if (!checked.ok) throw new Error('expected success');
 
-      await tenantConfigRepo.update(
-        { tenantId: TENANT_ID },
-        { coreBankingDown: true },
-      );
       const failedId = await inBooking();
       await service.submitBooking(ops(), failedId, {
         idempotencyKey: 'bk-rec-2',
       });
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
       await service.checkBooking(opssup(), failedId);
 
       const view = await service.bookingReconciliation(TENANT_ID);

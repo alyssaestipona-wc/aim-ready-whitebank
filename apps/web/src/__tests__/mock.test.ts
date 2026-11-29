@@ -15,7 +15,7 @@ function harness(storage = memoryStorage()) {
 }
 
 beforeEach(() => {
-  document.cookie = "wbl_borrower_session=; path=/; max-age=0"
+  document.cookie = "wbl_borrower_identity=; path=/; max-age=0"
 })
 
 describe("store", () => {
@@ -71,12 +71,12 @@ describe("sign in", () => {
     expect(await h.actions.signIn("someone@email.com", "kalinaw2026")).toEqual({ ok: false, error: "Email or password is incorrect." })
   })
 
-  it("sets the session cookie", async () => {
+  it("sets the identity cookie (display-only; the real session is server-side HttpOnly)", async () => {
     const h = harness()
     await h.actions.signIn(" Juan.DelaCruz@email.com ", "kalinaw2026")
-    expect(document.cookie).toMatch(/wbl_borrower_session=\S+/)
+    expect(document.cookie).toMatch(/wbl_borrower_identity=\S+/)
     await h.actions.signOut()
-    expect(document.cookie).not.toMatch(/wbl_borrower_session=\S+/)
+    expect(document.cookie).not.toMatch(/wbl_borrower_identity=\S+/)
   })
 })
 

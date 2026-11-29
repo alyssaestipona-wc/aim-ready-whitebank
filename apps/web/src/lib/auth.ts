@@ -1,9 +1,6 @@
 "use client"
 
-import { registerResponseSchema } from "@aim-ready/contracts"
-
-import { setSessionCookie } from "@/lib/session-cookie"
-import { API_BASE_URL } from "@/mock/config"
+import { setIdentityCookie } from "@/lib/session-cookie"
 
 /*
  * Real self-service borrower registration - distinct from `mock/actions.ts`'s
@@ -27,19 +24,20 @@ export async function register(input: {
 }): Promise<Result<{ email: string }>> {
   let body: unknown
   try {
-    const res = await fetch(`${API_BASE_URL}/auth/register`, {
+    // Same-origin route: sets the real session as an HttpOnly cookie
+    // server-side and returns only `{ok, email}`, never the raw token
+    // (api/auth/register).
+    const res = await fetch("/api/auth/register", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(input),
     })
-    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
     body = await res.json()
   } catch {
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
-  const parsed = registerResponseSchema.safeParse(body)
-  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
-  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
-  setSessionCookie(parsed.data.token)
-  return { ok: true, data: { email: parsed.data.email } }
+  const result = body as { ok: boolean; email?: string; error?: string }
+  if (!result.ok || !result.email) return { ok: false, error: result.error ?? UNAVAILABLE_ERROR }
+  setIdentityCookie(result.email)
+  return { ok: true, data: { email: result.email } }
 }

@@ -1,0 +1,59 @@
+import { NextResponse, type NextRequest } from "next/server"
+
+import { API_BASE_URL, SESSION_COOKIE } from "@/mock/config"
+import { verifySessionToken } from "@/lib/session-token"
+
+/*
+ * Same-origin proxy for every real apps/api call this app's client code
+ * makes post-sign-in. The real bearer session token lives only in the
+ * HttpOnly `wbl_borrower_session` cookie, read here server-side - client JS
+ * never sees or attaches it (fixes the whole-app bug scan's "session token
+ * stealable via XSS" finding). This route verifies the token, attaches it
+ * as `Authorization`, and forwards the request to apps/api unchanged; the
+ * client only ever talks to this same-origin path.
+ */
+
+async function handle(request: NextRequest, path: string[]): Promise<NextResponse> {
+  const token = request.cookies.get(SESSION_COOKIE)?.value
+  if (!token || !verifySessionToken(token)) {
+    return NextResponse.json({ ok: false, error: "Your session has ended. Sign in again." }, { status: 401 })
+  }
+
+  const target = `${API_BASE_URL}/${path.map(encodeURIComponent).join("/")}${request.nextUrl.search}`
+  const contentType = request.headers.get("content-type")
+  const init: RequestInit = {
+    method: request.method,
+    headers: { Authorization: `Bearer ${token}`, ...(contentType ? { "Content-Type": contentType } : {}) },
+  }
+  if (request.method !== "GET" && request.method !== "HEAD") {
+    init.body = await request.text()
+  }
+
+  let upstream: Response
+  try {
+    upstream = await fetch(target, init)
+  } catch {
+    return NextResponse.json({ ok: false, error: "We can't reach the server right now. Try again shortly." }, { status: 502 })
+  }
+
+  const text = await upstream.text()
+  return new NextResponse(text, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json" } })
+}
+
+type RouteContext = { params: Promise<{ path: string[] }> }
+
+export async function GET(request: NextRequest, { params }: RouteContext) {
+  return handle(request, (await params).path)
+}
+export async function POST(request: NextRequest, { params }: RouteContext) {
+  return handle(request, (await params).path)
+}
+export async function PATCH(request: NextRequest, { params }: RouteContext) {
+  return handle(request, (await params).path)
+}
+export async function PUT(request: NextRequest, { params }: RouteContext) {
+  return handle(request, (await params).path)
+}
+export async function DELETE(request: NextRequest, { params }: RouteContext) {
+  return handle(request, (await params).path)
+}

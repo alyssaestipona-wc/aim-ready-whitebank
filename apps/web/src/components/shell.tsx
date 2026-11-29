@@ -18,7 +18,8 @@ import {
 
 import { BACKOFFICE_URL } from "@/lib/env"
 import { navigateHard } from "@/lib/navigation"
-import { SESSION_COOKIE, actions, currentBorrower, myApp, pendingCount, useBankSimulator, useBorrowerState } from "@/mock"
+import { getSignedInEmail } from "@/lib/session-cookie"
+import { actions, currentBorrower, myApp, pendingCount, useBankSimulator, useBorrowerState } from "@/mock"
 
 /** One centred 760px column shared by the header and the page content. */
 export function Column({ className, ...props }: React.ComponentProps<"div">) {
@@ -37,8 +38,15 @@ function Logo() {
   )
 }
 
+/*
+ * The real session now lives in a server-only HttpOnly cookie, unreadable
+ * from here. `wbl_borrower_identity` (just the signed-in email, never the
+ * bearer token) is the non-secret client-visible mirror of "is there a real
+ * session" - set/cleared in lockstep with the real cookie by sign-in,
+ * register and sign-out alike (see `@/lib/session-cookie`).
+ */
 function hasSessionCookie(): boolean {
-  return document.cookie.split("; ").some((c) => c.startsWith(`${SESSION_COOKIE}=`) && c.length > SESSION_COOKIE.length + 1)
+  return getSignedInEmail() !== null
 }
 
 const noSubscription = () => () => {}

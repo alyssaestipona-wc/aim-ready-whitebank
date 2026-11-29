@@ -16,7 +16,7 @@ export function resetAll() {
   } catch {
     // ignore
   }
-  document.cookie = "wbl_borrower_session=; path=/; max-age=0"
+  document.cookie = "wbl_borrower_identity=; path=/; max-age=0"
   nav.pathname = "/"
   nav.push.mockReset()
   nav.replace.mockReset()

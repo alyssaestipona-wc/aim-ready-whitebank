@@ -1,9 +1,9 @@
 import { formatPeso, type Centavos, type DecisionRecord } from "@aim-ready/core"
-import { createApplicationResponseSchema, loginResponseSchema } from "@aim-ready/contracts"
+import { createApplicationResponseSchema } from "@aim-ready/contracts"
 
-import { setSessionCookie } from "@/lib/session-cookie"
+import { setIdentityCookie } from "@/lib/session-cookie"
 
-import { API_BASE_URL, BANK_STEP_MS, BORROWERS, PRODUCTS, SESSION_COOKIE, TENANT, TODAY, UPLOAD_LIMIT_MB } from "./config"
+import { BANK_STEP_MS, BORROWERS, PRODUCTS, TENANT, TODAY, UPLOAD_LIMIT_MB } from "./config"
 import { currentBorrower, myApp, productName } from "./selectors"
 import type { Store } from "./store"
 import type { Application, BorrowerState, ProductCode, Result } from "./types"
@@ -39,23 +39,15 @@ function log(s: BorrowerState, a: Application, what: string, who: string) {
 
 /** Best-effort, fire-and-forget: errors are swallowed, never surfaced to the UI. */
 async function closeApplication(serverId: string, stage: "Disbursed" | "Declined" | "Withdrawn"): Promise<void> {
-  const token = getSessionToken()
-  if (!token) return
   try {
-    await fetch(`${API_BASE_URL}/applications/${serverId}/close`, {
+    await fetch(`/api/proxy/applications/${serverId}/close`, {
       method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ stage }),
     })
   } catch {
     // Best-effort sync; the next close attempt (if any) will retry.
   }
-}
-
-function getSessionToken(): string | null {
-  if (typeof document === "undefined") return null
-  const hit = document.cookie.split("; ").find((c) => c.startsWith(`${SESSION_COOKIE}=`))
-  return hit ? decodeURIComponent(hit.slice(SESSION_COOKIE.length + 1)) : null
 }
 
 export type ApplicationForm = {
@@ -154,28 +146,26 @@ export function createActions(store: Store, opts: ActionOptions = {}) {
       const e = String(email || "").trim().toLowerCase()
       let body: unknown
       try {
-        const res = await fetch(`${API_BASE_URL}/auth/login`, {
+        // Same-origin route: sets the real session as an HttpOnly cookie
+        // server-side and returns only `{ok, email}`, never the raw token
+        // (api/auth/login).
+        const res = await fetch("/api/auth/login", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ email: e, password, appScope: "borrower" }),
+          body: JSON.stringify({ email: e, password }),
         })
-        if (!res.ok) return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
         body = await res.json()
       } catch {
         return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
       }
-      const parsed = loginResponseSchema.safeParse(body)
-      if (!parsed.success) return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
-      const result = parsed.data
-      if (!result.ok) return { ok: false, error: result.error }
-      // Borrowers get a session in one step (no code-required branch): api-auth spec.
-      if (result.kind !== "session") return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
-      const who = Object.values(BORROWERS).find((b) => b.email === e)
+      const result = body as { ok: boolean; email?: string; error?: string }
+      if (!result.ok || !result.email) return { ok: false, error: result.error ?? SERVICE_UNAVAILABLE_ERROR }
+      const who = Object.values(BORROWERS).find((b) => b.email === result.email)
       if (!who) return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
       store.update((s) => {
         s.session = who.id
       })
-      setSessionCookie(result.token)
+      setIdentityCookie(result.email)
       return { ok: true, borrowerId: who.id }
     },
 
@@ -183,7 +173,12 @@ export function createActions(store: Store, opts: ActionOptions = {}) {
       store.update((s) => {
         s.session = null
       })
-      setSessionCookie(null)
+      setIdentityCookie(null)
+      try {
+        await fetch("/api/auth/logout", { method: "POST" })
+      } catch {
+        // Best-effort: the HttpOnly cookie's own expiry still bounds exposure.
+      }
       return { ok: true }
     },
 
@@ -233,14 +228,13 @@ export function createActions(store: Store, opts: ActionOptions = {}) {
 
       const income = f.income
       const obligations = f.obligations ?? 0
-      const token = getSessionToken()
-      if (!token) return { ok: false, error: "Your session has ended. Sign in again." }
 
+      let res: Response
       let body: unknown
       try {
-        const res = await fetch(`${API_BASE_URL}/applications`, {
+        res = await fetch("/api/proxy/applications", {
           method: "POST",
-          headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             product: f.product,
             amount: f.amount,
@@ -253,6 +247,7 @@ export function createActions(store: Store, opts: ActionOptions = {}) {
             consentTerms: f.consentTerms,
           }),
         })
+        if (res.status === 401) return { ok: false, error: "Your session has ended. Sign in again." }
         if (!res.ok) return { ok: false, error: SUBMIT_UNAVAILABLE_ERROR }
         body = await res.json()
       } catch {

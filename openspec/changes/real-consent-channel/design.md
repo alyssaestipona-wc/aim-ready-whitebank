@@ -23,6 +23,12 @@ shared method, surfaced on an already-built read.
 
 ## Decisions
 
+**Backfill is noted here, not elevated to an ADR**: it is a one-time,
+narrowly-scoped data-migration choice for rows that predate this field
+existing at all, not a standing architectural pattern — this design.md
+section is the right-sized record of it; it does not warrant a
+`docs/adr/` entry.
+
 **`channel` as a plain `'digital' | 'branch'` enum column**, not a richer
 channel-metadata object - these are the only two real submission paths
 that exist in this codebase today (INT-2's branch-assisted and the

@@ -39,8 +39,11 @@ does not exist anywhere in this codebase; out of scope here too.
 - `apps/api/src/applications/applications.service.ts`: `submitApplication()`
   gains a `channel` parameter; `consentRecords()`'s response and filter
   gain `channel`.
-- `packages/contracts`: `channel` added to the consent-record schema and
-  the consent-records-list filter.
+- `packages/contracts`: `channel` added to the consent-record response
+  schema. The list filter itself is `ListConsentRecordsDto`
+  (`apps/api/src/applications/dto/list-consent-records.dto.ts`), a local
+  class-validator DTO, not a `packages/contracts` schema — it gains a
+  `channel` filter field directly, unchanged in kind.
 - `apps/backoffice`: consent-records screen shows and can filter by
   channel.
 - No RBAC change; no change to consent capture's validation or the

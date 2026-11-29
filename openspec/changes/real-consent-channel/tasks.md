@@ -9,7 +9,7 @@
 ## 2. Channel on the compliance read
 
 - [ ] 2.1 Add `channel` to `ConsentRecordView` and `consentRecords()`'s response; add a channel filter parameter; verify integration tests cover the unfiltered list including channel, and filtering by channel
-- [ ] 2.2 Add `channel` to `packages/contracts`' consent-record response schema and the consent-records-list filter schema; verify controller tests
+- [ ] 2.2 Add `channel` to `packages/contracts`' consent-record response schema, and add a `channel` filter field to the local `ListConsentRecordsDto` (`apps/api/src/applications/dto/list-consent-records.dto.ts`, not a contracts-package schema); verify controller tests
 - [ ] 2.3 Add a channel column/filter to `apps/backoffice`'s real consent-records screen; verify a component test covers filtering by channel
 - [ ] 2.4 Verify the full `apps/api` and `apps/backoffice` test suites pass and `openspec validate --specs` passes
 

@@ -203,6 +203,32 @@ describe('CoreBankingService (integration)', () => {
     expect(rows).toHaveLength(0);
   });
 
+  describe('verifyDisbursementAccount (BKG-1)', () => {
+    it('succeeds and returns the same deterministic destination createAccount() would derive', async () => {
+      const result = await service.verifyDisbursementAccount(
+        TENANT_ID,
+        BORROWER_ID,
+      );
+      expect(result).toEqual({ ok: true, accountRef: `SIM-${BORROWER_ID}` });
+    });
+
+    it('fails while the simulated failure mode is enabled, without creating an account', async () => {
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
+      const result = await service.verifyDisbursementAccount(
+        TENANT_ID,
+        BORROWER_ID,
+      );
+      expect(result.ok).toBe(false);
+      const rows = await loanAccountRepo.find({
+        where: { tenantId: TENANT_ID, applicationId: APPLICATION_ID },
+      });
+      expect(rows).toHaveLength(0);
+    });
+  });
+
   it('computes the same schedule on every read, never a persisted cache', async () => {
     await service.createAccount({
       tenantId: TENANT_ID,

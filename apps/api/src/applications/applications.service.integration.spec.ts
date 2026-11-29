@@ -2596,6 +2596,28 @@ describe('ApplicationsService (integration)', () => {
       const stored = await applications.findOne({ where: { id: appId } });
       expect(stored?.stage).toBe('Booking');
     });
+
+    it('refuses when the disbursement account cannot be verified, leaving the stage unchanged', async () => {
+      const appId = await inBooking();
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
+      const res = await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-disb-down',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error:
+          'Disbursement account could not be verified: Core banking is currently unavailable. Try again later.',
+      });
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Booking');
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: false },
+      );
+    });
   });
 
   describe('checkBooking', () => {
@@ -2692,11 +2714,14 @@ describe('ApplicationsService (integration)', () => {
     });
 
     it('a simulated core-banking failure reverts the application to Booking and records the reason', async () => {
+      // Reach Pending checker while core banking is up (submitBooking's own
+      // disbursement-account-verification check would otherwise refuse the
+      // submission itself), then fail only the checker's account-creation step.
+      const appId = await inPendingChecker();
       await tenantConfigRepo.update(
         { tenantId: TENANT_ID },
         { coreBankingDown: true },
       );
-      const appId = await inPendingChecker();
       const res = await service.checkBooking(opssup(), appId);
       expect(res.ok).toBe(false);
 

@@ -1,15 +1,22 @@
 "use client"
 
-import { loginResponseSchema, verifyCodeResponseSchema } from "@aim-ready/contracts"
+import { loginResponseSchema } from "@aim-ready/contracts"
+import { z } from "zod"
 
 import { API_BASE_URL } from "../constants"
 import { log } from "../engine"
-import { getSessionRole, setFlagsCookie, setSessionToken } from "../session"
+import { getSessionRole, setFlagsCookie, setIdentitySignedIn } from "../session"
 import { getState, resetState, update } from "../store"
 import type { RoleKey } from "../types"
 import { ok, type ActionResult } from "./result"
 
 const SERVICE_UNAVAILABLE_ERROR = "We can't sign you in right now. Try again shortly."
+
+/** This app's own api/auth/verify-code route's response shape - never apps/api's raw shape, which includes the real token (see that route's doc comment). */
+const localVerifyCodeResponseSchema = z.discriminatedUnion("ok", [
+  z.object({ ok: z.literal(true), role: z.literal("admin") }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+])
 
 /**
  * Step 1 of sign-in: email and password, checked against the real identity
@@ -39,29 +46,30 @@ export async function checkCredentials(email: string, password: string): Promise
 
 /**
  * Step 2: the six-digit authenticator code, checked against the real
- * identity service (apps/api), which issues the real session on success.
+ * identity service (apps/api) via this app's own `api/auth/verify-code`
+ * route, which sets the real session as an HttpOnly cookie server-side and
+ * returns only `{ok, role}` - this client never sees the raw token
+ * (docs/adr/0011).
  */
 export async function verifyCode(pendingToken: string, code: string): Promise<{ ok: true; role: RoleKey } | { ok: false; error: string }> {
   let body: unknown
   try {
-    const res = await fetch(`${API_BASE_URL}/auth/verify-code`, {
+    const res = await fetch("/api/auth/verify-code", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ pendingToken, code: code.trim() }),
     })
-    if (!res.ok) return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
     body = await res.json()
   } catch {
     return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
   }
-  const parsed = verifyCodeResponseSchema.safeParse(body)
+  const parsed = localVerifyCodeResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
   const result = parsed.data
   if (!result.ok) return { ok: false, error: result.error }
-  if (result.role !== "admin") return { ok: false, error: SERVICE_UNAVAILABLE_ERROR }
   const role: RoleKey = "admin"
   update((s) => log(s, role, "Signed in (SSO + MFA)"))
-  setSessionToken(result.token)
+  setIdentitySignedIn(true)
   setFlagsCookie(getState().flags)
   return { ok: true, role }
 }
@@ -69,7 +77,13 @@ export async function verifyCode(pendingToken: string, code: string): Promise<{ 
 export async function signOut(): Promise<ActionResult> {
   const role = getSessionRole()
   if (role) update((s) => log(s, role, "Signed out"))
-  setSessionToken(null)
+  try {
+    await fetch("/api/auth/logout", { method: "POST" })
+  } catch {
+    // Best-effort: see setIdentitySignedIn()'s own doc comment for what
+    // this leaves behind if the network call itself fails.
+  }
+  setIdentitySignedIn(false)
   return ok()
 }
 

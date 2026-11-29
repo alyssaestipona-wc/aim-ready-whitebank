@@ -7,7 +7,7 @@ The identity service in `apps/api` issues and verifies sessions for every staff,
 ## Requirements
 
 ### Requirement: Login verifies credentials against stored accounts
-The API SHALL expose a login endpoint that checks an email and password against a persisted, tenant-scoped account record with a hashed password. It SHALL return a generic error for both an unknown email and a wrong password, revealing neither which email exists.
+The API SHALL expose a login endpoint that checks an email and password against a persisted, tenant-scoped account record with a hashed password. It SHALL return a generic error for both an unknown email and a wrong password, revealing neither which email exists. An account with no password set yet (a branch-provisioned customer, before any "claim your account" flow exists) SHALL be refused with that same generic error, checked before any password comparison is attempted.
 
 #### Scenario: Unknown email
 - **GIVEN** no account exists for an email
@@ -28,6 +28,11 @@ The API SHALL expose a login endpoint that checks an email and password against 
 - **GIVEN** a seeded staff or tenant-administrator account
 - **WHEN** login is called with its correct email and password
 - **THEN** the API responds with a success result indicating a verification code step is required, and does not yet issue a session
+
+#### Scenario: Account with no password set yet
+- **GIVEN** an account provisioned with no password (branch-assisted intake)
+- **WHEN** login is called with that email and any password, including an empty string
+- **THEN** the API responds with the same generic "Email or password is incorrect." error, and never attempts a password-hash comparison
 
 ### Requirement: Two-step verification for staff and admin accounts
 The API SHALL require a second, six-digit verification-code step for staff and tenant-administrator accounts before issuing a session. The code SHALL be bound to the specific login attempt and SHALL be rejected if it does not match or if no password step preceded it.

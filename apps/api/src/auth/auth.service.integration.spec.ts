@@ -215,6 +215,57 @@ describe('AuthService (integration)', () => {
     ).rejects.toBeInstanceOf(ServiceUnavailableException);
   });
 
+  describe('login with a null password (branch-provisioned customer)', () => {
+    const EMAIL = 'branch-provisioned-no-password@email.com';
+
+    beforeEach(async () => {
+      await repo.query('DELETE FROM users WHERE email = $1', [EMAIL]);
+      await repo.save(
+        repo.create({
+          tenantId: TENANT_ID,
+          email: EMAIL,
+          passwordHash: null,
+          appScope: 'borrower',
+          role: 'borrower',
+          name: 'No Password Yet',
+        }),
+      );
+    });
+
+    afterAll(async () => {
+      await repo.query('DELETE FROM users WHERE email = $1', [EMAIL]);
+    });
+
+    it('refuses any password with the generic error, never reaching bcrypt.compare', async () => {
+      // A branch-provisioned account has no password yet (INT-2 - no
+      // "claim your account" flow this round). An empty string would make
+      // bcrypt.compare itself throw if the null-password guard weren't
+      // checked first - this proves the guard runs before that call, not
+      // just that some error comes back.
+      const result = await service.login({
+        email: EMAIL,
+        password: '',
+        appScope: 'borrower',
+      });
+      expect(result).toEqual({
+        ok: false,
+        error: 'Email or password is incorrect.',
+      });
+    });
+
+    it('refuses even the password of another real account with the same hash content', async () => {
+      const result = await service.login({
+        email: EMAIL,
+        password: PASSWORD,
+        appScope: 'borrower',
+      });
+      expect(result).toEqual({
+        ok: false,
+        error: 'Email or password is incorrect.',
+      });
+    });
+  });
+
   describe('register', () => {
     const emails: string[] = [];
 

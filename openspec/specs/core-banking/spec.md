@@ -20,14 +20,29 @@ The core-banking adapter SHALL create exactly one loan account for an applicatio
 - **THEN** the existing account is returned and no second account is created
 
 ### Requirement: The disbursement destination is a simulated placeholder
-Since no real captured bank-account data exists anywhere in the system, the disbursement destination recorded on account creation SHALL be the borrower's own account, represented as a simulated, deterministic value derived from the borrower's id. It SHALL NOT be accepted as caller input, and SHALL NOT be presented as a verified real account number.
+The disbursement destination(s) recorded on account creation SHALL be determined entirely by the application's product configuration, never by caller input. A product configured for a single destination of type `borrower_account` SHALL record a simulated, deterministic value derived from the borrower's id, exactly as before. A product configured for a single `third_party` destination SHALL record that destination's configured reference and label. A product configured to split across two destinations SHALL record both, with amounts that always sum exactly to the account's principal.
 
 The adapter SHALL also expose a separate, simulated pre-booking verification operation that confirms it can resolve this same deterministic destination for a given borrower, before any loan account is created. This operation SHALL fail exactly when the tenant's simulated core-banking outage mode (see "Account creation can be configured to simulate a failure") is enabled, returning a reason; otherwise it SHALL succeed and return the same deterministic value account creation would later derive as the destination. This verification remains simulated: it SHALL NOT be presented as confirming a real account, only as confirming the adapter can currently resolve one.
 
 #### Scenario: Disbursement destination is derived, not supplied
 - **GIVEN** a request to create a loan account that includes a disbursement-destination value
 - **WHEN** the account is created
-- **THEN** the recorded destination is the simulated value derived from the borrower's id, and any caller-supplied destination value is ignored
+- **THEN** the recorded destination(s) come from the application's product configuration, and any caller-supplied destination value is ignored
+
+#### Scenario: A product configured for the borrower's own account behaves as before
+- **GIVEN** a product configured with a single `borrower_account` destination
+- **WHEN** an account is created for an application of that product
+- **THEN** the recorded destination is the simulated value derived from the borrower's id, for the account's full principal
+
+#### Scenario: A product configured for a third-party destination pays that destination
+- **GIVEN** a product configured with a single `third_party` destination
+- **WHEN** an account is created for an application of that product
+- **THEN** the recorded destination is that configured third-party reference and label, for the account's full principal
+
+#### Scenario: A product configured to split pays both destinations without rounding drift
+- **GIVEN** a product configured to split disbursement between two destinations by percentage
+- **WHEN** an account is created with a given principal
+- **THEN** two destination records are created, each with its own amount, and the two amounts sum exactly to the principal
 
 #### Scenario: Pre-booking verification succeeds when core banking is reachable
 - **GIVEN** a tenant with the simulated core-banking outage mode off
@@ -48,7 +63,7 @@ The adapter SHALL support a per-tenant simulated-failure mode. While enabled, an
 - **THEN** no account is created and a failure reason is returned
 
 ### Requirement: A loan account's balance, schedule, and transactions are always computed live
-The adapter SHALL expose the account's current balance, repayment schedule, and transaction history, computed on each read from the account's stored terms using the same calculation used elsewhere in the system. None of these SHALL be persisted as a separately-stored, possibly-stale value.
+The adapter SHALL expose the account's current balance, repayment schedule, and transaction history, computed on each read from the account's stored terms using the same calculation used elsewhere in the system. None of these SHALL be persisted as a separately-stored, possibly-stale value. The transaction history SHALL include one disbursement transaction per recorded destination, each carrying that destination's own type, reference/label, and amount.
 
 #### Scenario: Schedule is read live from stored terms
 - **GIVEN** a created loan account
@@ -59,3 +74,8 @@ The adapter SHALL expose the account's current balance, repayment schedule, and 
 - **GIVEN** an application with no loan account
 - **WHEN** its account is read
 - **THEN** the read is refused, naming that no account exists
+
+#### Scenario: A split disbursement produces one transaction per destination
+- **GIVEN** a loan account created from a product configured to split disbursement between two destinations
+- **WHEN** its transaction history is read
+- **THEN** it includes exactly one disbursement transaction per destination, each showing that destination's own amount

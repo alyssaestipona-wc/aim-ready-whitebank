@@ -2684,7 +2684,14 @@ describe('ApplicationsService (integration)', () => {
         tenor: 24,
         status: 'Active',
       });
-      expect(account?.disbTo).toBe(`SIM-${borrowerId}`);
+      expect(account?.disbursements).toEqual([
+        {
+          type: 'borrower_account',
+          ref: `SIM-${borrowerId}`,
+          label: 'your Kalinaw account',
+          amount: 15_000_000,
+        },
+      ]);
     });
 
     it('refuses the submitting user checking their own booking', async () => {
@@ -2833,6 +2840,11 @@ describe('ApplicationsService (integration)', () => {
           type: 'disbursement',
           amount: 15_000_000,
           at: result.account.disbursedAt,
+          to: {
+            type: 'borrower_account',
+            ref: `SIM-${borrowerId}`,
+            label: 'your Kalinaw account',
+          },
         },
       ]);
       const expected = disclosure({

@@ -58,7 +58,7 @@ const LOAN_VIEW = {
     tenor: 14,
     grade: "B",
     monthlyPayment: 1_200_000,
-    disbTo: "SIM-borrower-1",
+    disbursements: [{ type: "borrower_account", ref: "SIM-borrower-1", label: "your Kalinaw account", amount: 15_000_000 }],
     status: "Active",
     disbursedAt: "2026-11-29T06:00:00.000Z",
   },
@@ -67,7 +67,7 @@ const LOAN_VIEW = {
     payment: 1_200_000,
     balance: 15_000_000 - 1_200_000 * (i + 1),
   })),
-  transactions: [{ type: "disbursement", amount: 15_000_000, at: "2026-11-29T06:00:00.000Z" }],
+  transactions: [{ type: "disbursement", amount: 15_000_000, at: "2026-11-29T06:00:00.000Z", to: { type: "borrower_account", ref: "SIM-borrower-1", label: "your Kalinaw account" } }],
   netProceeds: 14_700_000,
   effectiveRatePct: 21.34,
 }

@@ -4434,6 +4434,104 @@ describe('ApplicationsService (integration)', () => {
       expect(after.pastSla - before.pastSla).toBe(0);
     });
 
+    it("scopes a branch role's My/Unassigned queues and KPI counts to their own branch only", async () => {
+      const otherBorrower = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'branch-scoping-other-borrower@kalinaw.test',
+          passwordHash: 'x',
+          appScope: 'borrower',
+          role: 'borrower',
+          name: 'Other Borrower',
+        }),
+      );
+      const branchUser = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'branch-scoping-test@kalinaw.test',
+          passwordHash: 'x',
+          appScope: 'staff',
+          role: 'branch',
+          name: 'Branch Scoping Test',
+          branch: 'Cebu',
+        }),
+      );
+      const branchCaller = {
+        sub: branchUser.id,
+        tenantId: TENANT_ID,
+        role: 'branch',
+      };
+      // Own-branch, assigned to this branch officer - must appear in "mine".
+      const ownBranchMine = await openApp({
+        productCode: 'PL',
+        assigneeId: branchUser.id,
+        branch: 'Cebu',
+      });
+      // Another branch, same assignee id - proves the filter is ANDed with
+      // branch, not satisfied by assigneeId alone.
+      await openApp({
+        productCode: 'SL',
+        assigneeId: branchUser.id,
+        branch: 'Davao',
+      });
+      // Own-branch, unassigned, different borrower so it doesn't collide
+      // with the two open (borrower, product) rows above.
+      const ownBranchUnassigned = await openApp({
+        borrowerId: otherBorrower.id,
+        productCode: 'PL',
+        branch: 'Cebu',
+      });
+      const mine = await service.findAllForTenant(branchCaller, {
+        queue: 'mine',
+      });
+      expect(mine.map((r) => r.id)).toEqual([ownBranchMine.id]);
+      const unassigned = await service.findAllForTenant(branchCaller, {
+        queue: 'unassigned',
+      });
+      expect(unassigned.map((r) => r.id)).toEqual([ownBranchUnassigned.id]);
+      const counts = await service.queueCounts(branchCaller);
+      expect(counts.mine).toBe(1);
+      expect(counts.unassigned).toBe(1);
+    });
+
+    it('fails closed - a branch role caller whose own account has no branch recorded sees nothing, never every NULL-branch application', async () => {
+      const unconfiguredBranchUser = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'branch-unconfigured-test@kalinaw.test',
+          passwordHash: 'x',
+          appScope: 'staff',
+          role: 'branch',
+          name: 'Unconfigured Branch Officer',
+          branch: null,
+        }),
+      );
+      const unconfiguredCaller = {
+        sub: unconfiguredBranchUser.id,
+        tenantId: TENANT_ID,
+        role: 'branch',
+      };
+      // A digital-channel application (branch: null) exists in the same
+      // tenant - the bug this guards against would match it.
+      await openApp({ productCode: 'PL' });
+      const mine = await service.findAllForTenant(unconfiguredCaller, {
+        queue: 'mine',
+      });
+      const unassigned = await service.findAllForTenant(unconfiguredCaller, {
+        queue: 'unassigned',
+      });
+      expect(mine).toEqual([]);
+      expect(unassigned).toEqual([]);
+      const counts = await service.queueCounts(unconfiguredCaller);
+      expect(counts).toEqual({
+        mine: 0,
+        team: 0,
+        unassigned: 0,
+        pastSla: 0,
+        bankWideOpen: 0,
+      });
+    });
+
     it('picks an unassigned Review-stage application, recording the assignee and time', async () => {
       const app = await openApp();
       const result = await service.pick(user(), app.id);
@@ -4810,6 +4908,48 @@ describe('ApplicationsService (integration)', () => {
           (l.detail as { borrowerId?: string }).borrowerId === customer!.id,
       );
       expect(log?.detail).toMatchObject({ ok: false, applicationId: null });
+    });
+
+    it("sets the created application's branch from the submitting officer's own branch", async () => {
+      const branchOfficer = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'branch-officer-scoped-test@kalinaw.test',
+          passwordHash: 'x',
+          appScope: 'staff',
+          role: 'branch',
+          name: 'Scoped Branch Officer',
+          branch: 'Quezon City',
+        }),
+      );
+      const result = await service.createBranchAssisted(
+        {
+          sub: branchOfficer.id,
+          tenantId: TENANT_ID,
+          email: branchOfficer.email,
+          role: 'branch',
+        },
+        validBranchDto({ customerEmail: 'branch-scoped-customer@email.com' }),
+      );
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('expected success');
+      const application = await applications.findOne({
+        where: { id: result.applicationId },
+      });
+      expect(application?.branch).toBe('Quezon City');
+    });
+
+    it('leaves the application branch null when the submitting officer has no branch recorded (defensive, not expected in practice)', async () => {
+      const result = await service.createBranchAssisted(
+        OFFICER,
+        validBranchDto(),
+      );
+      expect(result.ok).toBe(true);
+      if (!result.ok) throw new Error('expected success');
+      const application = await applications.findOne({
+        where: { id: result.applicationId },
+      });
+      expect(application?.branch).toBeNull();
     });
   });
 

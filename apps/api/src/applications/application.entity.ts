@@ -220,6 +220,15 @@ export class ApplicationEntity {
   @Column({ type: 'jsonb', nullable: true })
   booking!: BookingState | null;
 
+  /**
+   * The submitting branch officer's own branch, for a branch-assisted
+   * application (INT-2) - `null` for every digital-channel application,
+   * permanently (not a placeholder; see `real-branch-scoped-queue`'s
+   * design.md). Scopes the `branch` role's own queue view.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  branch!: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;
 }

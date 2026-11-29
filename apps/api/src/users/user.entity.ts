@@ -45,6 +45,14 @@ export class UserEntity {
   @Column()
   name!: string;
 
+  /**
+   * The physical branch a `branch`-role staff account belongs to - `null`
+   * for every other role (see `real-branch-scoped-queue`'s design.md).
+   * Scopes that role's own queue view to their own branch's applications.
+   */
+  @Column({ type: 'varchar', nullable: true })
+  branch!: string | null;
+
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;
 }

@@ -706,6 +706,7 @@ export class ApplicationsService {
     tenantId: string,
     dto: CreateApplicationDto,
     channel: ConsentChannel,
+    branch: string | null = null,
   ): Promise<CreateApplicationResult> {
     const missing = (
       [
@@ -806,6 +807,7 @@ export class ApplicationsService {
               stage,
               decision,
               stageEnteredAt: new Date(),
+              branch,
             }),
           );
           const kinds: ConsentKind[] = [
@@ -951,11 +953,26 @@ export class ApplicationsService {
       }
     }
 
+    let officerBranch: string | null = null;
+    try {
+      const officerRow = await this.users.findOne({
+        where: { id: officer.sub, tenantId: officer.tenantId },
+      });
+      officerBranch = officerRow?.branch ?? null;
+    } catch (err) {
+      this.logger.error(
+        'Officer branch lookup failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+
     const result = await this.submitApplication(
       borrowerId,
       officer.tenantId,
       dto,
       'branch',
+      officerBranch,
     );
 
     try {
@@ -1050,6 +1067,12 @@ export class ApplicationsService {
     }
     let rows: ApplicationEntity[];
     try {
+      const branch = await this.callerBranch(user);
+      // Fails closed, not open: a `branch`-role account with no branch of
+      // its own recorded (misconfigured - no admin UI assigns one yet, see
+      // design.md) sees nothing, rather than every other NULL-branch
+      // (digital-channel) application in the tenant.
+      if (user.role === 'branch' && branch === null) return [];
       rows = await this.applications.find({
         where: {
           tenantId: user.tenantId,
@@ -1062,6 +1085,12 @@ export class ApplicationsService {
           ...(filters.product ? { productCode: filters.product } : {}),
           ...(filters.queue === 'mine' ? { assigneeId: user.sub } : {}),
           ...(filters.queue === 'unassigned' ? { assigneeId: IsNull() } : {}),
+          // `branch` is guaranteed non-null here (the fail-closed check
+          // above already returned for a null one) - `IsNull()` is purely
+          // to satisfy `FindOptionsWhere`'s typing, not reachable at runtime.
+          ...(user.role === 'branch'
+            ? { branch: branch === null ? IsNull() : branch }
+            : {}),
         },
         order: { createdAt: 'DESC' },
       });
@@ -1086,6 +1115,20 @@ export class ApplicationsService {
       referralReason: r.decision.trigger,
       slaHoursLeft: slaHoursLeft(r.stage, r.stageEnteredAt),
     }));
+  }
+
+  /**
+   * The caller's own `branch`, for scoping a `branch`-role user's queue to
+   * their own branch's applications - `null` for every other role (never
+   * looked up for them, so this never costs an extra query outside the
+   * one role that needs it).
+   */
+  private async callerBranch(user: SessionUser): Promise<string | null> {
+    if (user.role !== 'branch') return null;
+    const row = await this.users.findOne({
+      where: { id: user.sub, tenantId: user.tenantId },
+    });
+    return row?.branch ?? null;
   }
 
   /** Batch-resolves borrower names for a list of applications in one query, not one lookup per row. */
@@ -1113,21 +1156,46 @@ export class ApplicationsService {
     let bankWideOpen: number;
     let teamRows: ApplicationEntity[];
     try {
+      const branch = await this.callerBranch(user);
+      // Fails closed, not open - see the identical guard in
+      // `findAllForTenant()`.
+      if (user.role === 'branch' && branch === null) {
+        return { mine: 0, team: 0, unassigned: 0, pastSla: 0, bankWideOpen: 0 };
+      }
+      // `branch` is guaranteed non-null here (the fail-closed check above
+      // already returned for a null one) - `IsNull()` is purely to satisfy
+      // `FindOptionsWhere`'s typing, not reachable at runtime.
+      const branchWhere =
+        user.role === 'branch'
+          ? { branch: branch === null ? IsNull() : branch }
+          : {};
       mine = await this.applications.count({
-        where: { tenantId: user.tenantId, assigneeId: user.sub },
+        where: {
+          tenantId: user.tenantId,
+          assigneeId: user.sub,
+          ...branchWhere,
+        },
       });
       unassigned = await this.applications.count({
         where: {
           tenantId: user.tenantId,
           stage: 'Review',
           assigneeId: IsNull(),
+          ...branchWhere,
         },
       });
+      // Bank-wide, deliberately never scoped to the caller's own branch -
+      // this tile is the one place a branch officer sees the whole
+      // tenant's open-case volume for comparison, matching its own name.
       bankWideOpen = await this.applications.count({
         where: { tenantId: user.tenantId, stage: In(OPEN_STAGES) },
       });
       teamRows = await this.applications.find({
-        where: { tenantId: user.tenantId, stage: In(TEAM_QUEUE_STAGES) },
+        where: {
+          tenantId: user.tenantId,
+          stage: In(TEAM_QUEUE_STAGES),
+          ...branchWhere,
+        },
         select: ['stage', 'stageEnteredAt'],
       });
     } catch (err) {

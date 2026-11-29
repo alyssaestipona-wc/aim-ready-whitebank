@@ -100,10 +100,10 @@ When the application service is unreachable or errors unexpectedly, the API SHAL
 - **THEN** the API responds with a distinct "application service unavailable" failure and creates no application
 
 ### Requirement: Staff can list applications for their tenant
-A staff user (branch, officer, approver, ops, opssup, risk, or compliance role) SHALL be able to retrieve a list of applications belonging to their own tenant, optionally filtered by stage and by product, with each row carrying its decision outcome and grade.
+A staff user (branch, officer, approver, ops, opssup, risk, or compliance role) SHALL be able to retrieve a list of applications belonging to their own tenant, optionally filtered by stage and by product, with each row carrying its decision outcome and grade. For every role except `branch`, this is every application in their own tenant, none from any other tenant. For the `branch` role specifically, it is further scoped to applications captured at their own branch only (see `staff-console`'s queue-tabs requirement) - a `branch`-role account with no branch of its own recorded receives no applications, not every application in the tenant.
 
 #### Scenario: Staff lists their tenant's applications
-- **GIVEN** a staff user signed in to tenant "kalinaw"
+- **GIVEN** a staff user, other than the `branch` role, signed in to tenant "kalinaw"
 - **WHEN** they request the applications list
 - **THEN** they receive every application whose tenant identifier is "kalinaw", and none from any other tenant
 
@@ -116,6 +116,16 @@ A staff user (branch, officer, approver, ops, opssup, risk, or compliance role) 
 - **GIVEN** a signed-in borrower
 - **WHEN** they call the applications list endpoint
 - **THEN** the request is refused
+
+#### Scenario: A branch officer's list is scoped to their own branch, not the whole tenant
+- **GIVEN** a `branch`-role staff user whose own account has a branch recorded, and applications captured at both their own branch and at least one other branch in the same tenant
+- **WHEN** they request the applications list
+- **THEN** only applications captured at their own branch are included
+
+#### Scenario: A branch officer with no branch recorded receives no applications
+- **GIVEN** a `branch`-role staff user whose own account has no branch recorded
+- **WHEN** they request the applications list
+- **THEN** no applications are returned, even though applications exist in their tenant
 
 ### Requirement: Staff can view a single application's full decision record
 A staff user SHALL be able to retrieve one application belonging to their own tenant, including its full decision record (score, grade, probability of default, rule-by-rule results, reasons, outcome, trigger, rule-set version, model version), its consent records, a synthesized, newest-first activity history of the actions currently reflected on the application's own stored fields (submission, each consent capture, pick, recommendation, decision), and the borrower's bureau-detail and internal-relationship profile (bureau score, trade lines, utilisation, delinquencies, deposit balance, monthly inflows, existing loans) alongside a masked government ID. The history reflects only data currently retained on the application's own row; an action whose fields were since overwritten or cleared by a later action (for example, a pick once the case has been recommended, an information request that has since been resolved, or a recommendation superseded by a return-and-re-recommend cycle) SHALL NOT appear once that data is gone.

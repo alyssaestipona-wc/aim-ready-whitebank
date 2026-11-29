@@ -173,6 +173,43 @@ export type EstimateError = z.infer<typeof estimateErrorSchema>
 export const estimateResponseSchema = z.union([estimateSuccessSchema, estimateErrorSchema])
 export type EstimateResponse = EstimateSuccess | EstimateError
 
+/**
+ * A saved draft's fields, as the API returns them: every field present but
+ * `null` when unset (the service never omits a key) - distinct from the
+ * save request below, where an unset field is omitted, not sent as `null`.
+ * See `real-application-draft-resume`.
+ */
+export const applicationDraftFieldsSchema = z.object({
+  amount: z.number().int().positive().nullable(),
+  tenor: z.number().int().positive().nullable(),
+  income: z.number().int().positive().nullable(),
+  obligations: z.number().int().min(0).nullable(),
+  purpose: z.string().min(1).nullable(),
+  consentCredit: z.boolean().nullable(),
+  consentData: z.boolean().nullable(),
+  consentTerms: z.boolean().nullable(),
+})
+export type ApplicationDraftFields = z.infer<typeof applicationDraftFieldsSchema>
+
+/** Mirrors `createApplicationRequestSchema`, every field optional (omitted, not `null`) - `product` is a path param, not a body field. */
+export const saveApplicationDraftRequestSchema = z.object({
+  amount: z.number().int().positive().optional(),
+  tenor: z.number().int().positive().optional(),
+  income: z.number().int().positive().optional(),
+  obligations: z.number().int().min(0).optional(),
+  purpose: z.string().min(1).optional(),
+  consentCredit: z.boolean().optional(),
+  consentData: z.boolean().optional(),
+  consentTerms: z.boolean().optional(),
+})
+export type SaveApplicationDraftRequest = z.infer<typeof saveApplicationDraftRequestSchema>
+
+export const applicationDraftResponseSchema = z.object({
+  ok: z.literal(true),
+  draft: applicationDraftFieldsSchema.nullable(),
+})
+export type ApplicationDraftResponse = z.infer<typeof applicationDraftResponseSchema>
+
 /** INT-2: a branch officer captures a walk-in application for a new-to-bank customer. Response shape is the same `createApplicationResponseSchema`. */
 export const createBranchApplicationRequestSchema = createApplicationRequestSchema.extend({
   customerEmail: z.string().email(),

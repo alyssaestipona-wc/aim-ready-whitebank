@@ -251,6 +251,60 @@ describe("apply", () => {
     await userEvent.click(screen.getByRole("button", { name: "Submit application" }))
     expect(await screen.findByRole("alert")).toHaveTextContent("You already have an open personal loan application (APP-4301). We’ll update you on that one first.")
   })
+
+  it("resumes a previously saved draft, prefilling the form", async () => {
+    await signInAs("juan")
+    // `mockImplementationOnce` intercepts the very next fetch() call
+    // regardless of URL, and the estimate effect's own call can race ahead
+    // of the draft load - fall through to the base mock for every other
+    // URL so the override only ever answers the draft GET, whichever order
+    // the effects actually fire in.
+    const base = vi.mocked(fetch).getMockImplementation()!
+    vi.mocked(fetch).mockImplementation(async (url, init) => {
+      if (String(url).endsWith("/applications/draft/PL") && (init?.method ?? "GET") === "GET") {
+        return new Response(
+          JSON.stringify({
+            ok: true,
+            draft: {
+              amount: toCentavos(220000),
+              tenor: 12,
+              income: toCentavos(68000),
+              obligations: toCentavos(7500),
+              purpose: "Home improvement",
+              consentCredit: true,
+              consentData: false,
+              consentTerms: false,
+            },
+          }),
+          { status: 200, headers: { "Content-Type": "application/json" } }
+        )
+      }
+      return base(url, init)
+    })
+    renderPage(<ApplyPage />, "/apply")
+    await waitFor(() => expect(screen.getByLabelText("How much do you need?")).toHaveValue("220,000.00"))
+    const getCall = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/applications/draft/PL"))
+    expect(getCall).toBeDefined()
+  })
+
+  it("autosaves the form's in-progress state as the borrower fills it in", async () => {
+    await signInAs("juan")
+    renderPage(<ApplyPage />, "/apply")
+    await waitFor(() => expect(screen.getByTestId("estimate")).not.toHaveTextContent("—"))
+    const amount = screen.getByLabelText("How much do you need?")
+    fireEvent.focus(amount)
+    fireEvent.change(amount, { target: { value: "220000" } })
+    fireEvent.blur(amount)
+    await waitFor(() => {
+      const saveCalls = vi
+        .mocked(fetch)
+        .mock.calls.filter(([url, init]) => String(url).endsWith("/applications/draft/PL") && init?.method === "PATCH")
+      const last = saveCalls.at(-1)
+      expect(last).toBeDefined()
+      const [, init] = last as [string, RequestInit]
+      expect(JSON.parse(String(init.body))).toMatchObject({ amount: toCentavos(220000) })
+    })
+  })
 })
 
 describe("inbox", () => {

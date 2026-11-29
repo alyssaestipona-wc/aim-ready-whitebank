@@ -48,6 +48,11 @@ describe('ApplicationsController roles', () => {
     expect(rolesOf(proto.disclosure)).toBeUndefined();
   });
 
+  it('leaves saveDraft/getDraft borrower-only at the class level, no method override', () => {
+    expect(rolesOf(proto.saveDraft)).toBeUndefined();
+    expect(rolesOf(proto.getDraft)).toBeUndefined();
+  });
+
   it('restricts decide to the approver role only, not every staff role', () => {
     expect(rolesOf(proto.decide)).toEqual(['approver']);
   });
@@ -120,5 +125,46 @@ describe('CalculatorController', () => {
 
     expect(estimate).toHaveBeenCalledWith(dto);
     expect(result).toBe(expected);
+  });
+});
+
+describe('ApplicationsController draft routes', () => {
+  function fakeReq(): { user: { sub: string; tenantId: string } } {
+    return { user: { sub: 'borrower-1', tenantId: 'kalinaw' } };
+  }
+
+  it('saveDraft delegates to ApplicationsService.saveDraft with the caller identity, product, and body', async () => {
+    const draft = {
+      amount: 100000,
+      tenor: null,
+      income: null,
+      obligations: null,
+      purpose: null,
+      consentCredit: null,
+      consentData: null,
+      consentTerms: null,
+    };
+    const saveDraft = jest.fn().mockResolvedValue(draft);
+    const controller = new ApplicationsController({
+      saveDraft,
+    } as unknown as ApplicationsService);
+
+    const dto = { amount: 100000 };
+    const result = await controller.saveDraft(fakeReq() as never, 'PL', dto);
+
+    expect(saveDraft).toHaveBeenCalledWith('borrower-1', 'kalinaw', 'PL', dto);
+    expect(result).toEqual({ ok: true, draft });
+  });
+
+  it('getDraft delegates to ApplicationsService.getDraft with the caller identity and product', async () => {
+    const getDraft = jest.fn().mockResolvedValue(null);
+    const controller = new ApplicationsController({
+      getDraft,
+    } as unknown as ApplicationsService);
+
+    const result = await controller.getDraft(fakeReq() as never, 'PL');
+
+    expect(getDraft).toHaveBeenCalledWith('borrower-1', 'kalinaw', 'PL');
+    expect(result).toEqual({ ok: true, draft: null });
   });
 });

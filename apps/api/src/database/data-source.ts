@@ -3,6 +3,7 @@ import { DataSource, type DataSourceOptions } from 'typeorm';
 
 import { UserEntity } from '../users/user.entity';
 import { ApplicationEntity } from '../applications/application.entity';
+import { ApplicationDraftEntity } from '../applications/application-draft.entity';
 import { BorrowerProfileEntity } from '../applications/borrower-profile.entity';
 import { ConsentEntity } from '../applications/consent.entity';
 import { AuditLogEntity } from '../audit-log/audit-log.entity';
@@ -24,6 +25,7 @@ export const dataSourceOptions: DataSourceOptions = {
   entities: [
     UserEntity,
     ApplicationEntity,
+    ApplicationDraftEntity,
     ConsentEntity,
     BorrowerProfileEntity,
     AuditLogEntity,

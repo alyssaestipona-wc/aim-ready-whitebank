@@ -49,6 +49,16 @@ vi.stubGlobal(
       if (dto.tenor < product.tenorMin || dto.tenor > product.tenorMax) return json({ ok: false, error: `Enter a term between ${product.tenorMin} and ${product.tenorMax} months.` })
       return json({ ok: true, monthlyPayment: monthlyPayment(dto.amount, dto.tenor, GRADE_RATE.C) })
     }
+    // No saved draft by default - tests that need to exercise resume/prefill
+    // override this one call with `mockImplementationOnce`/`mockResolvedValueOnce`.
+    if (/\/applications\/draft\/.+$/.test(String(url)) && (init?.method ?? "GET") === "GET") {
+      return json({ ok: true, draft: null })
+    }
+    if (/\/applications\/draft\/.+$/.test(String(url)) && init?.method === "PATCH") {
+      const fields = JSON.parse(String(init?.body ?? "{}")) as Record<string, unknown>
+      const draft = { amount: null, tenor: null, income: null, obligations: null, purpose: null, consentCredit: null, consentData: null, consentTerms: null, ...fields }
+      return json({ ok: true, draft })
+    }
     throw new Error(`unmocked fetch: ${String(url)}`)
   })
 )

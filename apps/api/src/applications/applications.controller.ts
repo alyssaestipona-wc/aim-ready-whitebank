@@ -20,6 +20,7 @@ import {
   type AcceptOfferResult,
   type AnalyzeBankStatementResult,
   type ApprovalsSummary,
+  type ApplicationDraftFields,
   type ApprovePreviewResult,
   type BorrowerApplicationListItem,
   type CheckBookingResult,
@@ -51,6 +52,7 @@ import { AnalyzeBankStatementDto } from './dto/analyze-bank-statement.dto';
 import { AcceptOfferDto } from './dto/accept-offer.dto';
 import { SignDocumentsDto } from './dto/sign-documents.dto';
 import { SubmitBookingDto } from './dto/submit-booking.dto';
+import { SaveApplicationDraftDto } from './dto/save-application-draft.dto';
 
 const STAFF_ROLES = [
   'branch',
@@ -78,6 +80,37 @@ export class ApplicationsController {
       { sub: user.sub, tenantId: user.tenantId },
       dto,
     );
+  }
+
+  @Patch('draft/:product')
+  @HttpCode(200)
+  async saveDraft(
+    @Req() req: RequestWithSession,
+    @Param('product') product: string,
+    @Body() dto: SaveApplicationDraftDto,
+  ): Promise<{ ok: true; draft: ApplicationDraftFields }> {
+    const user = req.user!;
+    const draft = await this.applications.saveDraft(
+      user.sub,
+      user.tenantId,
+      product,
+      dto,
+    );
+    return { ok: true, draft };
+  }
+
+  @Get('draft/:product')
+  async getDraft(
+    @Req() req: RequestWithSession,
+    @Param('product') product: string,
+  ): Promise<{ ok: true; draft: ApplicationDraftFields | null }> {
+    const user = req.user!;
+    const draft = await this.applications.getDraft(
+      user.sub,
+      user.tenantId,
+      product,
+    );
+    return { ok: true, draft };
   }
 
   @Post('branch-assisted')

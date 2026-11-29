@@ -16,6 +16,7 @@ import { LoanAccountEntity } from '../core-banking/loan-account.entity';
 import { CoreBankingService } from '../core-banking/core-banking.service';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
 import { ApplicationEntity, type Recommendation } from './application.entity';
+import { ApplicationDraftEntity } from './application-draft.entity';
 import { ConsentEntity } from './consent.entity';
 import { ApplicationsService } from './applications.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
@@ -63,6 +64,7 @@ describe('ApplicationsService (integration)', () => {
   let consents: Repository<ConsentEntity>;
   let profiles: Repository<BorrowerProfileEntity>;
   let users: Repository<UserEntity>;
+  let drafts: Repository<ApplicationDraftEntity>;
   let tenantConfigRepo: Repository<TenantConfigEntity>;
   let tenantConfig: TenantConfigService;
   let auditLogRepo: Repository<AuditLogEntity>;
@@ -129,6 +131,7 @@ describe('ApplicationsService (integration)', () => {
         ApplicationEntity,
         ConsentEntity,
         BorrowerProfileEntity,
+        ApplicationDraftEntity,
         TenantConfigEntity,
         AuditLogEntity,
         LoanAccountEntity,
@@ -140,6 +143,7 @@ describe('ApplicationsService (integration)', () => {
     consents = dataSource.getRepository(ConsentEntity);
     profiles = dataSource.getRepository(BorrowerProfileEntity);
     users = dataSource.getRepository(UserEntity);
+    drafts = dataSource.getRepository(ApplicationDraftEntity);
     tenantConfigRepo = dataSource.getRepository(TenantConfigEntity);
     tenantConfig = new TenantConfigService(tenantConfigRepo);
     auditLogRepo = dataSource.getRepository(AuditLogEntity);
@@ -151,6 +155,7 @@ describe('ApplicationsService (integration)', () => {
       consents,
       profiles,
       users,
+      drafts,
       dataSource,
       tenantConfig,
       auditLog,
@@ -557,6 +562,7 @@ describe('ApplicationsService (integration)', () => {
       consents,
       brokenProfiles,
       users,
+      drafts,
       dataSource,
       tenantConfig,
       auditLog,
@@ -698,6 +704,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -717,6 +724,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1225,6 +1233,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1423,6 +1432,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1642,6 +1652,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1781,6 +1792,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1955,6 +1967,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2143,6 +2156,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2337,6 +2351,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2567,6 +2582,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2762,6 +2778,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2860,6 +2877,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2991,6 +3009,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -3147,6 +3166,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -3315,6 +3335,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -3424,6 +3445,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -3556,6 +3578,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -3697,6 +3720,7 @@ describe('ApplicationsService (integration)', () => {
         consents,
         profiles,
         users,
+        drafts,
         dataSource,
         tenantConfig,
         auditLog,
@@ -3897,6 +3921,113 @@ describe('ApplicationsService (integration)', () => {
       if (!result.ok) {
         expect(result.error).toContain('Enter a term between');
       }
+    });
+  });
+
+  describe('saveDraft and getDraft', () => {
+    afterEach(async () => {
+      await drafts.query(
+        'DELETE FROM application_drafts WHERE borrower_id = $1',
+        [borrowerId],
+      );
+    });
+
+    it('saves a partial draft and creates no application', async () => {
+      const draft = await service.saveDraft(borrowerId, TENANT_ID, 'PL', {
+        amount: 100_000,
+      });
+      expect(draft).toMatchObject({ amount: 100_000, tenor: null });
+      expect(await applications.count()).toBe(0);
+    });
+
+    it('resumes a previously saved draft', async () => {
+      await service.saveDraft(borrowerId, TENANT_ID, 'PL', {
+        amount: 100_000,
+        purpose: 'Medical',
+      });
+      const resumed = await service.getDraft(borrowerId, TENANT_ID, 'PL');
+      expect(resumed).toMatchObject({ amount: 100_000, purpose: 'Medical' });
+    });
+
+    it('overwrites the previous draft in place rather than stacking a second one', async () => {
+      await service.saveDraft(borrowerId, TENANT_ID, 'PL', { amount: 100_000 });
+      await service.saveDraft(borrowerId, TENANT_ID, 'PL', { amount: 200_000 });
+      const resumed = await service.getDraft(borrowerId, TENANT_ID, 'PL');
+      expect(resumed?.amount).toBe(200_000);
+      const row = await drafts.find({
+        where: { tenantId: TENANT_ID, borrowerId, productCode: 'PL' },
+      });
+      expect(row).toHaveLength(1);
+    });
+
+    it('returns null when no draft exists', async () => {
+      const resumed = await service.getDraft(borrowerId, TENANT_ID, 'PL');
+      expect(resumed).toBeNull();
+    });
+
+    it('returns null for a draft past its 30-day expiry', async () => {
+      await service.saveDraft(borrowerId, TENANT_ID, 'PL', { amount: 100_000 });
+      await drafts.query(
+        "UPDATE application_drafts SET updated_at = now() - interval '31 days' WHERE tenant_id = $1 AND borrower_id = $2 AND product_code = $3",
+        [TENANT_ID, borrowerId, 'PL'],
+      );
+      const resumed = await service.getDraft(borrowerId, TENANT_ID, 'PL');
+      expect(resumed).toBeNull();
+    });
+
+    it("never returns one borrower's draft for a different borrower's request", async () => {
+      const other = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'draft-test-other-borrower@email.com',
+          passwordHash: 'unused-in-this-test',
+          appScope: 'borrower',
+          role: 'borrower',
+          name: 'Other Borrower',
+        }),
+      );
+      try {
+        await service.saveDraft(other.id, TENANT_ID, 'PL', { amount: 500_000 });
+        const resumed = await service.getDraft(borrowerId, TENANT_ID, 'PL');
+        expect(resumed).toBeNull();
+      } finally {
+        await drafts.query(
+          'DELETE FROM application_drafts WHERE borrower_id = $1',
+          [other.id],
+        );
+        await users.query('DELETE FROM users WHERE id = $1', [other.id]);
+      }
+    });
+  });
+
+  describe('submitting an application clears the matching draft', () => {
+    afterEach(async () => {
+      await drafts.query(
+        'DELETE FROM application_drafts WHERE borrower_id = $1',
+        [borrowerId],
+      );
+    });
+
+    it('clears the matching draft on a successful submission', async () => {
+      await service.saveDraft(borrowerId, TENANT_ID, 'PL', {
+        amount: 100_000,
+      });
+      await service.create(user(), validDto());
+      const resumed = await service.getDraft(borrowerId, TENANT_ID, 'PL');
+      expect(resumed).toBeNull();
+    });
+
+    it('leaves the draft untouched when the submission is rejected', async () => {
+      await service.saveDraft(borrowerId, TENANT_ID, 'PL', {
+        amount: 100_000,
+      });
+      const result = await service.create(
+        user(),
+        validDto({ consentTerms: false }),
+      );
+      expect(result.ok).toBe(false);
+      const resumed = await service.getDraft(borrowerId, TENANT_ID, 'PL');
+      expect(resumed).toMatchObject({ amount: 100_000 });
     });
   });
 });

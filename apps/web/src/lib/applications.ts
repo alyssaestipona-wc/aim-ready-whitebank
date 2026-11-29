@@ -2,15 +2,18 @@
 
 import {
   acceptOfferResponseSchema,
+  applicationDraftResponseSchema,
   borrowerApplicationListResponseSchema,
   borrowerDisclosureResponseSchema,
   estimateResponseSchema,
   signDocumentsResponseSchema,
   type AcceptOfferResponse,
+  type ApplicationDraftResponse,
   type BorrowerApplicationListItem,
   type BorrowerDisclosureResponse,
   type EstimateRequest,
   type EstimateResponse,
+  type SaveApplicationDraftRequest,
   type SignDocumentsResponse,
 } from "@aim-ready/contracts"
 
@@ -34,6 +37,7 @@ const OFFER_UNAVAILABLE_ERROR = "We couldn't accept your offer right now. Try ag
 const SIGN_UNAVAILABLE_ERROR = "We couldn't sign your documents right now. Try again shortly."
 const SESSION_ERROR = "Your session has ended. Sign in again."
 const ESTIMATE_UNAVAILABLE_ERROR = "We can't estimate your payment right now. Try again shortly."
+const DRAFT_UNAVAILABLE_ERROR = "We couldn't save your progress. Try again shortly."
 
 export function getSessionToken(): string | null {
   if (typeof document === "undefined") return null
@@ -121,6 +125,53 @@ export async function estimate(req: EstimateRequest): Promise<Result<EstimateRes
 
   const parsed = estimateResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: ESTIMATE_UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+/** INT-1's real draft save/resume - autosaves the apply form's in-progress state. */
+export async function saveDraft(
+  product: string,
+  fields: SaveApplicationDraftRequest,
+): Promise<Result<ApplicationDraftResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/draft/${encodeURIComponent(product)}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(fields),
+    })
+    if (!res.ok) return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
+  }
+
+  const parsed = applicationDraftResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+/** Resumes the caller's own saved draft for `product`, if one exists and hasn't expired. */
+export async function getDraft(product: string): Promise<Result<ApplicationDraftResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/draft/${encodeURIComponent(product)}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
+  }
+
+  const parsed = applicationDraftResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 

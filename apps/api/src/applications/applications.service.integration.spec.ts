@@ -31,6 +31,27 @@ import {
 } from './policy';
 
 /**
+ * Counts how many of two genuinely concurrent calls to a stage-guarded
+ * action actually won, tolerating either correct way a loser can report
+ * losing. Several of these actions (`pick`, `recommend`, `requestInfo`,
+ * `resolveInfo`) each do an initial stage check against a `findOne()` read
+ * taken before the race-safe conditional UPDATE - under real interleaving,
+ * a losing concurrent call can either (a) still see the pre-race stage on
+ * its own read and lose at the atomic UPDATE (`affected !== 1`, a returned
+ * `{ ok: false }`), or (b) read *after* the winner's write has already
+ * landed and fail the earlier stage check instead (a thrown
+ * `BadRequestException`). Both are the same correct outcome - exactly one
+ * caller wins - so `Promise.all` (which rejects the whole array on any
+ * single rejection) is the wrong tool for this assertion; `Promise.allSettled`
+ * plus this helper is what actually asserts "exactly one won" regardless of
+ * which way the loser's own call happened to resolve.
+ */
+async function countWon(calls: Promise<{ ok: boolean }>[]): Promise<number> {
+  const settled = await Promise.allSettled(calls);
+  return settled.filter((s) => s.status === 'fulfilled' && s.value.ok).length;
+}
+
+/**
  * Touches TypeORM against the real local PostgreSQL `aimready_test`
  * database (per AGENTS.md's testing rule: no mocked repository for
  * TypeORM-touching tests). Requires `pnpm --filter api migration:run`
@@ -1378,7 +1399,7 @@ describe('ApplicationsService (integration)', () => {
       // Applied amount under the AI cap, so "approve" needs no reason code
       // and both concurrent calls reach the actual race at the UPDATE layer.
       const app = await review({ amount: 9_000_000 });
-      const [first, second] = await Promise.all([
+      const won = await countWon([
         service.recommend({ sub: OFFICER_ID, tenantId: TENANT_ID }, app.id, {
           decision: 'approve',
           amount: 9_000_000,
@@ -1390,8 +1411,7 @@ describe('ApplicationsService (integration)', () => {
           tenor: 24,
         }),
       ]);
-      const won = [first, second].filter((r) => r.ok);
-      expect(won).toHaveLength(1);
+      expect(won).toBe(1);
     });
 
     it('throws a distinct failure when the application store is unreachable', async () => {
@@ -3520,12 +3540,11 @@ describe('ApplicationsService (integration)', () => {
     it('lets exactly one of two concurrent picks on the same application win', async () => {
       const app = await openApp();
       const otherOfficerId = '33333333-3333-3333-3333-333333333333';
-      const [first, second] = await Promise.all([
+      const won = await countWon([
         service.pick(user(), app.id),
         service.pick({ sub: otherOfficerId, tenantId: TENANT_ID }, app.id),
       ]);
-      const won = [first, second].filter((r) => r.ok);
-      expect(won).toHaveLength(1);
+      expect(won).toBe(1);
     });
 
     it('throws a distinct failure when the application store is unreachable', async () => {
@@ -3647,17 +3666,16 @@ describe('ApplicationsService (integration)', () => {
 
     it('lets exactly one of two concurrent resolve attempts win', async () => {
       const app = await openApp({ stage: 'Info requested' as const });
-      const [first, second] = await Promise.all([
+      const won = await countWon([
         service.resolveInfo(user(), app.id),
         service.resolveInfo(user(), app.id),
       ]);
-      const won = [first, second].filter((r) => r.ok);
-      expect(won).toHaveLength(1);
+      expect(won).toBe(1);
     });
 
     it('lets exactly one of two concurrent request-info attempts win', async () => {
       const app = await openApp();
-      const [first, second] = await Promise.all([
+      const won = await countWon([
         service.requestInfo(user(), app.id, {
           items: [INFO_REQUEST_ITEM_IDS[0]],
           message: 'First request.',
@@ -3667,8 +3685,7 @@ describe('ApplicationsService (integration)', () => {
           message: 'Second request.',
         }),
       ]);
-      const won = [first, second].filter((r) => r.ok);
-      expect(won).toHaveLength(1);
+      expect(won).toBe(1);
     });
 
     it('throws a distinct failure when the application store is unreachable (requestInfo)', async () => {

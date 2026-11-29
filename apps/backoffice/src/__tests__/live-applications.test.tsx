@@ -10,6 +10,7 @@ import { renderWithToasts, setup } from "./helpers"
 
 const LIST_ITEM = {
   id: "app-1",
+  applicantName: "Juan Dela Cruz",
   productCode: "PL",
   amount: 15_000_000,
   tenor: 24,
@@ -17,6 +18,7 @@ const LIST_ITEM = {
   outcome: "approve",
   grade: "A",
   assigneeId: null,
+  referralReason: "",
   slaHoursLeft: null,
 }
 
@@ -135,7 +137,7 @@ describe("real applications list", () => {
     setup("approver", "/live-applications")
     mockFetchOnce(200, [])
     renderWithToasts(<LiveApplicationsPage />)
-    await waitFor(() => expect(screen.getByText("No real applications here")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("Queue is clear")).toBeInTheDocument())
 
     mockFetchOnce(200, [{ ...LIST_ITEM, stage: "Review" }])
     await userEvent.click(screen.getByRole("tab", { name: "Unassigned" }))
@@ -147,7 +149,7 @@ describe("real applications list", () => {
     setup("officer", "/live-applications")
     mockFetchOnce(200, [])
     renderWithToasts(<LiveApplicationsPage />)
-    await waitFor(() => expect(screen.getByText("No real applications here")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("Queue is clear")).toBeInTheDocument())
 
     mockFetchOnce(200, [{ ...LIST_ITEM, stage: "Review" }])
     await userEvent.click(screen.getByRole("tab", { name: "Unassigned" }))
@@ -156,7 +158,7 @@ describe("real applications list", () => {
     mockFetchOnce(200, { ok: true })
     mockFetchOnce(200, [])
     await userEvent.click(screen.getByRole("button", { name: "Pick" }))
-    await waitFor(() => expect(screen.getByText("No real applications here")).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText("Queue is clear")).toBeInTheDocument())
   })
 })
 
@@ -495,6 +497,39 @@ describe("request and resolve information", () => {
     await waitFor(() => expect(screen.getByText("Application app-1")).toBeInTheDocument())
     expect(screen.queryByRole("button", { name: "Send request" })).not.toBeInTheDocument()
     expect(screen.queryByRole("button", { name: "Mark resolved" })).not.toBeInTheDocument()
+  })
+})
+
+const QUEUE_COUNTS = { mine: 2, team: 5, unassigned: 3, pastSla: 1, bankWideOpen: 42 }
+
+describe("work-queue KPI tiles", () => {
+  it("shows the applicant name and top referral reason columns", async () => {
+    setup("officer", "/live-applications")
+    mockFetchOnce(200, [{ ...LIST_ITEM, applicantName: "Carmela Bautista", referralReason: "Amount above auto-approval limit" }])
+    renderWithToasts(<LiveApplicationsPage />)
+    await waitFor(() => expect(screen.getByText("Carmela Bautista")).toBeInTheDocument())
+    expect(screen.getByText("Amount above auto-approval limit")).toBeInTheDocument()
+  })
+
+  it("renders real queue-count KPI tiles once both fetches resolve", async () => {
+    setup("officer", "/live-applications")
+    mockFetchOnce(200, [LIST_ITEM])
+    mockFetchOnce(200, QUEUE_COUNTS)
+    renderWithToasts(<LiveApplicationsPage />)
+    await waitFor(() => expect(screen.getByText("In my queue")).toBeInTheDocument())
+    expect(screen.getByText("2")).toBeInTheDocument()
+    expect(screen.getByText("5")).toBeInTheDocument()
+    expect(screen.getByText("1")).toBeInTheDocument()
+    expect(screen.getByText("42")).toBeInTheDocument()
+  })
+
+  it("renders no KPI tiles (rather than crashing) when the counts fetch fails", async () => {
+    setup("officer", "/live-applications")
+    mockFetchOnce(200, [LIST_ITEM])
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("network down"))
+    renderWithToasts(<LiveApplicationsPage />)
+    await waitFor(() => expect(screen.getByText("app-1")).toBeInTheDocument())
+    expect(screen.queryByText("In my queue")).not.toBeInTheDocument()
   })
 })
 

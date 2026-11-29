@@ -6,12 +6,14 @@ import LiveSlaPage from "@/app/(console)/live-sla/page"
 import { renderWithToasts, setup } from "./helpers"
 
 const BASE = {
+  applicantName: "Juan Dela Cruz",
   productCode: "PL",
   amount: 15_000_000,
   tenor: 24,
   outcome: "refer",
   grade: "A",
   assigneeId: null,
+  referralReason: "",
 }
 
 const BREACHED = { ...BASE, id: "app-breached", stage: "Review", slaHoursLeft: -3 }

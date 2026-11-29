@@ -12,6 +12,7 @@ import {
   decideApplicationResponseSchema,
   governmentIdResponseSchema,
   pickApplicationResponseSchema,
+  queueCountsSchema,
   recommendApplicationRequestSchema,
   recommendApplicationResponseSchema,
   requestInfoRequestSchema,
@@ -38,6 +39,7 @@ import {
   type DecideApplicationResponse,
   type GovernmentIdResponse,
   type PickApplicationResponse,
+  type QueueCounts,
   type RecommendApplicationRequest,
   type RecommendApplicationResponse,
   type RequestInfoRequest,
@@ -91,7 +93,7 @@ async function proxyFetch(path: string, init?: RequestInit): Promise<ProxyResult
 }
 
 export async function listApplications(
-  filters: { stage?: string; product?: string; queue?: "mine" | "unassigned" } = {},
+  filters: { stage?: string; product?: string; queue?: "mine" | "team" | "unassigned" } = {},
 ): Promise<Result<StaffApplicationListItem[]>> {
   const params = new URLSearchParams()
   if (filters.stage) params.set("stage", filters.stage)
@@ -102,6 +104,14 @@ export async function listApplications(
   const r = await proxyFetch(`/applications${qs ? `?${qs}` : ""}`)
   if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : UNAVAILABLE_ERROR }
   const parsed = staffApplicationListResponseSchema.safeParse(r.body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+export async function getQueueCounts(): Promise<Result<QueueCounts>> {
+  const r = await proxyFetch("/applications/queue-counts")
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : UNAVAILABLE_ERROR }
+  const parsed = queueCountsSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

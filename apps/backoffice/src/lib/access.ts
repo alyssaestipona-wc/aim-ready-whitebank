@@ -8,7 +8,7 @@ export type AccessRole = "branch" | "officer" | "approver" | "ops" | "risk" | "c
 export type SessionRole = AccessRole | "opssup"
 
 export type RouteKey =
-  | "queues" | "sla" | "live-sla" | "approvals" | "live-approvals" | "live-matrix"
+  | "sla" | "live-sla" | "approvals" | "live-approvals" | "live-matrix"
   | "apps" | "new-app" | "intake" | "live-apps" | "live-new-app"
   | "signing" | "booking" | "live-booking" | "disbursements" | "exceptions"
   | "dash-funnel" | "dash-sla" | "dash-decision" | "dash-reg"
@@ -25,7 +25,6 @@ export const NAV: NavGroup[] = [
   {
     group: "My work",
     items: [
-      { key: "queues", label: "Work queues", path: "/queues", roles: W },
       { key: "sla", label: "SLA watch", path: "/sla", roles: W },
       { key: "live-sla", label: "Real SLA watch", path: "/live-sla", roles: W },
       { key: "approvals", label: "Approvals", path: "/approvals", roles: ["approver", "compliance"] },
@@ -39,7 +38,7 @@ export const NAV: NavGroup[] = [
       { key: "apps", label: "All applications", path: "/applications", roles: ["branch", "officer", "approver", "compliance"] },
       { key: "new-app", label: "New assisted application", path: "/applications/new", roles: ["branch", "officer"] },
       { key: "intake", label: "Email and file intake", path: "/intake", roles: ["branch", "officer", "compliance"] },
-      { key: "live-apps", label: "Real applications", path: "/live-applications", roles: ["branch", "officer", "approver", "ops", "compliance", "risk"] },
+      { key: "live-apps", label: "Work queues", path: "/live-applications", roles: ["branch", "officer", "approver", "ops", "compliance", "risk"] },
       { key: "live-new-app", label: "New branch application", path: "/live-applications/new", roles: ["branch", "officer"] },
     ],
   },
@@ -103,7 +102,7 @@ export function baseOf(role: SessionRole): AccessRole {
 }
 
 export const LANDING: Record<SessionRole, RouteKey> = {
-  branch: "queues", officer: "queues", approver: "approvals", ops: "booking", opssup: "booking", risk: "dash-decision", compliance: "audit",
+  branch: "live-apps", officer: "live-apps", approver: "approvals", ops: "booking", opssup: "booking", risk: "dash-decision", compliance: "audit",
 }
 
 export function pathOf(key: RouteKey): string {
@@ -124,7 +123,7 @@ export function matchRoute(pathname: string): RouteMatch | null {
   const caseMatch = /^\/applications\/([^/]+)$/.exec(p)
   if (caseMatch) return { key: "case", label: "All applications", group: "Applications", param: decodeURIComponent(caseMatch[1] as string) }
   const liveCaseMatch = /^\/live-applications\/([^/]+)$/.exec(p)
-  if (liveCaseMatch) return { key: "live-case", label: "Real applications", group: "Applications", param: decodeURIComponent(liveCaseMatch[1] as string) }
+  if (liveCaseMatch) return { key: "live-case", label: "Work queues", group: "Applications", param: decodeURIComponent(liveCaseMatch[1] as string) }
   const productMatch = /^\/config\/products\/([^/]+)$/.exec(p)
   if (productMatch) return { key: "product", label: "Products", group: "Configuration", param: decodeURIComponent(productMatch[1] as string) }
   const templateMatch = /^\/config\/templates\/([^/]+)$/.exec(p)

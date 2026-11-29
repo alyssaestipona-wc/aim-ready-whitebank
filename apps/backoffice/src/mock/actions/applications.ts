@@ -3,6 +3,8 @@ import {
   analyzeBankStatementResponseSchema,
   approvalsSummarySchema,
   approvePreviewResponseSchema,
+  createApplicationResponseSchema,
+  createBranchApplicationRequestSchema,
   decideApplicationRequestSchema,
   decideApplicationResponseSchema,
   pickApplicationResponseSchema,
@@ -22,6 +24,8 @@ import {
   type AnalyzeBankStatementResponse,
   type ApprovalsSummaryResponse,
   type ApprovePreviewResponse,
+  type CreateApplicationResponse,
+  type CreateBranchApplicationRequest,
   type DecideApplicationRequest,
   type DecideApplicationResponse,
   type PickApplicationResponse,
@@ -375,6 +379,32 @@ export async function resolveInfo(id: string): Promise<Result<ResolveInfoRespons
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = resolveInfoResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: parsed.data }
+}
+
+export async function submitBranchApplication(
+  dto: CreateBranchApplicationRequest,
+): Promise<Result<CreateApplicationResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+  const requestParsed = createBranchApplicationRequestSchema.safeParse(dto)
+  if (!requestParsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/branch-assisted`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(requestParsed.data),
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = createApplicationResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
   return { ok: true, data: parsed.data }

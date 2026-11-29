@@ -27,8 +27,14 @@ export class UserEntity {
   @Column()
   email!: string;
 
-  @Column({ name: 'password_hash' })
-  passwordHash!: string;
+  /**
+   * Null only for a borrower provisioned by a branch officer who hasn't yet
+   * set a password of their own (see `ApplicationsService.createBranchAssisted()`) -
+   * never a guessable placeholder. `AuthService.login()` refuses any login
+   * attempt while this is null.
+   */
+  @Column({ name: 'password_hash', type: 'varchar', nullable: true })
+  passwordHash!: string | null;
 
   @Column({ name: 'app_scope', type: 'varchar' })
   appScope!: AppScope;

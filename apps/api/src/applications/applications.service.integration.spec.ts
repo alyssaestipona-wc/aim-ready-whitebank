@@ -17,6 +17,7 @@ import { ApplicationEntity, type Recommendation } from './application.entity';
 import { ConsentEntity } from './consent.entity';
 import { ApplicationsService } from './applications.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
+import type { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
 import {
   DECLINE_REASON_CODES,
   GRADE_RATE,
@@ -70,6 +71,21 @@ describe('ApplicationsService (integration)', () => {
     ...over,
   });
 
+  const BRANCH_TEST_EMAILS = [
+    'branch-walkin-test@email.com',
+    'branch-returning-test@email.com',
+  ];
+
+  const validBranchDto = (
+    over: Partial<CreateBranchApplicationDto> = {},
+  ): CreateBranchApplicationDto => ({
+    ...validDto(),
+    customerEmail: 'branch-walkin-test@email.com',
+    customerName: 'Walk-in Customer',
+    customerAge: 30,
+    ...over,
+  });
+
   beforeAll(async () => {
     dataSource = new DataSource({
       type: 'postgres',
@@ -101,6 +117,7 @@ describe('ApplicationsService (integration)', () => {
       applications,
       consents,
       profiles,
+      users,
       dataSource,
       tenantConfig,
       auditLog,
@@ -137,6 +154,26 @@ describe('ApplicationsService (integration)', () => {
         priorId,
       ]);
       await users.query('DELETE FROM users WHERE id = $1', [priorId]);
+    }
+
+    // Same scoped cleanup, for the customer emails `createBranchAssisted`'s
+    // own tests provision - see the comment above for why this is scoped by
+    // email rather than a blanket DELETE.
+    for (const email of BRANCH_TEST_EMAILS) {
+      const id = (await users.findOne({ where: { email } }))?.id;
+      if (!id) continue;
+      await consents.query(
+        'DELETE FROM consents WHERE application_id IN (SELECT id FROM applications WHERE borrower_id = $1)',
+        [id],
+      );
+      await applications.query(
+        'DELETE FROM applications WHERE borrower_id = $1',
+        [id],
+      );
+      await profiles.query('DELETE FROM borrower_profiles WHERE user_id = $1', [
+        id,
+      ]);
+      await users.query('DELETE FROM users WHERE id = $1', [id]);
     }
 
     const user = await users.save(
@@ -435,6 +472,7 @@ describe('ApplicationsService (integration)', () => {
       applications,
       consents,
       brokenProfiles,
+      users,
       dataSource,
       tenantConfig,
       auditLog,
@@ -574,6 +612,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -591,6 +630,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1097,6 +1137,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1294,6 +1335,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1511,6 +1553,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1648,6 +1691,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -1820,6 +1864,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2013,6 +2058,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2109,6 +2155,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2238,6 +2285,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2404,6 +2452,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2511,6 +2560,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2642,6 +2692,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2783,6 +2834,7 @@ describe('ApplicationsService (integration)', () => {
         brokenApplications,
         consents,
         profiles,
+        users,
         dataSource,
         tenantConfig,
         auditLog,
@@ -2794,6 +2846,154 @@ describe('ApplicationsService (integration)', () => {
           { items: [INFO_REQUEST_ITEM_IDS[0]], message: 'Hi' },
         ),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('createBranchAssisted', () => {
+    const OFFICER = {
+      sub: '77777777-7777-7777-7777-777777777777',
+      tenantId: TENANT_ID,
+      email: 'officer@kalinaw.test',
+      role: 'officer',
+    };
+
+    it('provisions a new-to-bank customer, submits through the real decision pipeline, and audit-logs the officer', async () => {
+      const result = await service.createBranchAssisted(
+        OFFICER,
+        validBranchDto(),
+      );
+      expect(result.ok).toBe(true);
+
+      const customer = await users.findOne({
+        where: { tenantId: TENANT_ID, email: 'branch-walkin-test@email.com' },
+      });
+      expect(customer).not.toBeNull();
+      expect(customer?.passwordHash).toBeNull();
+      expect(customer?.role).toBe('borrower');
+
+      const profile = await profiles.findOne({
+        where: { userId: customer!.id, tenantId: TENANT_ID },
+      });
+      expect(profile).not.toBeNull();
+      expect(profile?.age).toBe(30);
+      expect(profile?.yearsAsCustomer).toBe(0);
+
+      if (!result.ok) throw new Error('expected success');
+      const application = await applications.findOne({
+        where: { id: result.applicationId },
+      });
+      expect(application?.borrowerId).toBe(customer!.id);
+
+      // Filtered to this run's own fresh application id, not asserted as
+      // the table's total count - audit_log is append-only (see
+      // AuditLogService's own design.md) and isn't reset between runs.
+      const logs = await auditLogRepo.find({
+        where: { tenantId: TENANT_ID, action: 'branch_application_submitted' },
+      });
+      const log = logs.find(
+        (l) =>
+          (l.detail as { applicationId?: string }).applicationId ===
+          result.applicationId,
+      );
+      expect(log).toMatchObject({
+        actorId: OFFICER.sub,
+        actorEmail: OFFICER.email,
+        actorRole: OFFICER.role,
+        reason: 'branch_assisted_intake',
+      });
+      expect(log?.detail).toMatchObject({
+        borrowerId: customer!.id,
+        ok: true,
+        applicationId: result.applicationId,
+      });
+      // No borrower contact detail in the audit log, per AGENTS.md's "No PII
+      // in logs" rule - borrowerId alone is sufficient to correlate.
+      expect(log?.detail).not.toHaveProperty('borrowerEmail');
+    });
+
+    it('reuses the same customer record for a returning email instead of provisioning a duplicate', async () => {
+      const first = await service.createBranchAssisted(
+        OFFICER,
+        validBranchDto({
+          customerEmail: 'branch-returning-test@email.com',
+          product: 'PL',
+        }),
+      );
+      expect(first.ok).toBe(true);
+      if (!first.ok) throw new Error('expected success');
+      // Different product so the second submission isn't blocked by the
+      // duplicate-open-application rule - this test is about customer
+      // identity reuse, not that rule.
+      const second = await service.createBranchAssisted(
+        OFFICER,
+        validBranchDto({
+          customerEmail: 'branch-returning-test@email.com',
+          product: 'SL',
+          amount: 10_000_000,
+          tenor: 12,
+        }),
+      );
+      expect(second.ok).toBe(true);
+      if (!second.ok) throw new Error('expected success');
+
+      const customers = await users.find({
+        where: {
+          tenantId: TENANT_ID,
+          email: 'branch-returning-test@email.com',
+        },
+      });
+      expect(customers).toHaveLength(1);
+
+      const firstApp = await applications.findOne({
+        where: { id: first.applicationId },
+      });
+      const secondApp = await applications.findOne({
+        where: { id: second.applicationId },
+      });
+      expect(firstApp?.borrowerId).toBe(customers[0]?.id);
+      expect(secondApp?.borrowerId).toBe(customers[0]?.id);
+
+      // Filtered to this run's own two fresh application ids - see the
+      // first test's comment on why this isn't a total-count assertion.
+      const logs = await auditLogRepo.find({
+        where: { tenantId: TENANT_ID, action: 'branch_application_submitted' },
+      });
+      const ownIds = new Set([first.applicationId, second.applicationId]);
+      const ownLogs = logs.filter((l) =>
+        ownIds.has(
+          (l.detail as { applicationId?: string }).applicationId ?? '',
+        ),
+      );
+      expect(ownLogs).toHaveLength(2);
+    });
+
+    it('still runs the product/consent validation that submitApplication enforces for the digital channel', async () => {
+      const result = await service.createBranchAssisted(
+        OFFICER,
+        validBranchDto({ consentTerms: false }),
+      );
+      expect(result).toEqual({
+        ok: false,
+        error: 'Please provide the terms and conditions.',
+      });
+      // The customer is still provisioned even when the application itself
+      // is rejected - capturing a real customer identity isn't contingent
+      // on this one submission succeeding.
+      const customer = await users.findOne({
+        where: { tenantId: TENANT_ID, email: 'branch-walkin-test@email.com' },
+      });
+      expect(customer).not.toBeNull();
+
+      // Filtered to this run's own fresh customer id - see the first test's
+      // comment on why this isn't a total-count assertion.
+      const logs = await auditLogRepo.find({
+        where: { tenantId: TENANT_ID, action: 'branch_application_submitted' },
+      });
+      const log = logs.find(
+        (l) =>
+          (l.detail as { borrowerId?: string }).borrowerId === customer!.id,
+      );
+      expect(log?.detail).toMatchObject({ ok: false, applicationId: null });
     });
   });
 });

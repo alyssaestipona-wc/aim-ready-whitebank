@@ -34,6 +34,7 @@ import {
   type VerifyDocumentResult,
 } from './applications.service';
 import { CreateApplicationDto } from './dto/create-application.dto';
+import { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
 import { CloseApplicationDto } from './dto/close-application.dto';
 import { ListApplicationsDto } from './dto/list-applications.dto';
 import { DecideApplicationDto } from './dto/decide-application.dto';
@@ -66,6 +67,25 @@ export class ApplicationsController {
     const user = req.user!;
     return this.applications.create(
       { sub: user.sub, tenantId: user.tenantId },
+      dto,
+    );
+  }
+
+  @Post('branch-assisted')
+  @Roles('branch', 'officer')
+  @HttpCode(200)
+  createBranchAssisted(
+    @Req() req: RequestWithSession,
+    @Body() dto: CreateBranchApplicationDto,
+  ): Promise<CreateApplicationResponse> {
+    const user = req.user!;
+    return this.applications.createBranchAssisted(
+      {
+        sub: user.sub,
+        tenantId: user.tenantId,
+        email: user.email,
+        role: user.role,
+      },
       dto,
     );
   }

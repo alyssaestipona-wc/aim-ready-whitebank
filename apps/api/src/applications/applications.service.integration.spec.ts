@@ -17,7 +17,7 @@ import { CoreBankingService } from '../core-banking/core-banking.service';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
 import { ApplicationEntity, type Recommendation } from './application.entity';
 import { ApplicationDraftEntity } from './application-draft.entity';
-import { ConsentEntity } from './consent.entity';
+import { ConsentEntity, type ConsentChannel } from './consent.entity';
 import { ApplicationsService } from './applications.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import type { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
@@ -305,6 +305,7 @@ describe('ApplicationsService (integration)', () => {
     rows.forEach((r) => {
       expect(r.capturedAt).toBeInstanceOf(Date);
       expect(r.termsVersion).toBe('v3.2');
+      expect(r.channel).toBe('digital');
     });
   });
 
@@ -3024,6 +3025,7 @@ describe('ApplicationsService (integration)', () => {
   describe('consentRecords', () => {
     const consentedApplication = async (
       over: Partial<ApplicationEntity> = {},
+      channel: ConsentChannel = 'digital',
     ) => {
       const app = await applications.save(
         applications.create({
@@ -3050,11 +3052,13 @@ describe('ApplicationsService (integration)', () => {
           applicationId: app.id,
           kind: 'credit_check',
           termsVersion: 'v3.2',
+          channel,
         }),
         consents.create({
           applicationId: app.id,
           kind: 'terms',
           termsVersion: 'v3.2',
+          channel,
         }),
       ]);
       return app;
@@ -3074,6 +3078,7 @@ describe('ApplicationsService (integration)', () => {
         expect.objectContaining({
           kind: 'credit_check',
           termsVersion: 'v3.2',
+          channel: 'digital',
           applicationId: app.id,
           productCode: 'PL',
           borrowerId,
@@ -3096,6 +3101,18 @@ describe('ApplicationsService (integration)', () => {
       });
       expect(result.length).toBeGreaterThanOrEqual(1);
       expect(result.every((r) => r.kind === 'terms')).toBe(true);
+    });
+
+    it('filters by channel', async () => {
+      const tenantId = `channel-filter-${Date.now()}`;
+      await consentedApplication({ tenantId }, 'digital');
+      await consentedApplication({ tenantId }, 'branch');
+
+      const result = await service.consentRecords(tenantId, {
+        channel: 'branch',
+      });
+      expect(result.length).toBeGreaterThanOrEqual(1);
+      expect(result.every((r) => r.channel === 'branch')).toBe(true);
     });
 
     it('searches by borrower email', async () => {
@@ -3770,6 +3787,12 @@ describe('ApplicationsService (integration)', () => {
         where: { id: result.applicationId },
       });
       expect(application?.borrowerId).toBe(customer!.id);
+
+      const consentRows = await consents.find({
+        where: { applicationId: result.applicationId },
+      });
+      expect(consentRows.length).toBeGreaterThan(0);
+      expect(consentRows.every((c) => c.channel === 'branch')).toBe(true);
 
       // Filtered to this run's own fresh application id, not asserted as
       // the table's total count - audit_log is append-only (see

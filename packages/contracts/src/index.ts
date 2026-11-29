@@ -475,6 +475,7 @@ export const consentRecordSchema = z.object({
   kind: z.enum(['credit_check', 'data_processing', 'terms']),
   termsVersion: z.string().min(1),
   capturedAt: z.string().min(1),
+  channel: z.enum(['digital', 'branch']),
   applicationId: z.string().min(1),
   productCode: z.string().min(1),
   borrowerId: z.string().min(1),

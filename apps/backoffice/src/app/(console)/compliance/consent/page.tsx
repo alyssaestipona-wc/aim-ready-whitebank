@@ -13,6 +13,11 @@ const KIND_LABEL: Record<ConsentRecord["kind"], string> = {
   terms: "Terms and conditions",
 }
 
+const CHANNEL_LABEL: Record<ConsentRecord["channel"], string> = {
+  digital: "Digital",
+  branch: "Branch",
+}
+
 /**
  * CMP-2's real "every consent in one place" screen - reads from
  * `GET /applications/consent-records` (apps/api), compliance-only, instead
@@ -58,8 +63,10 @@ export default function ConsentPage() {
 
   const records = state.data
   const kinds = [...new Set(records.map((r) => r.kind))].map((k) => [k, KIND_LABEL[k]] as const)
+  const channels = [...new Set(records.map((r) => r.channel))].map((c) => [c, CHANNEL_LABEL[c]] as const)
   const filters: ListFilterDef<ConsentRecord>[] = [
     { key: "kind", label: "Consent type", options: kinds, test: (r, v) => r.kind === v },
+    { key: "channel", label: "Channel", options: channels, test: (r, v) => r.channel === v },
   ]
 
   return (
@@ -79,6 +86,7 @@ export default function ConsentPage() {
             { header: "Borrower", cell: (r) => r.borrowerEmail },
             { header: "Case", cell: (r) => <span className="mono">{r.applicationId}</span> },
             { header: "Consent", cell: (r) => KIND_LABEL[r.kind] },
+            { header: "Channel", cell: (r) => CHANNEL_LABEL[r.channel] },
             { header: "Terms", cell: (r) => r.termsVersion },
             { header: "Captured", cell: (r) => <span className="mono">{r.capturedAt}</span> },
           ]}

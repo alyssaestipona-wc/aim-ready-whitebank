@@ -20,12 +20,22 @@ The API SHALL reject a submission missing a required field (product, amount, ten
 - **THEN** the API rejects it with the product's actual limits in the error, and creates no application
 
 ### Requirement: Consent is captured with full provenance
-Each of the three consents SHALL be stored as a separate, individually timestamped record carrying the terms version in force at capture time, not one blanket flag.
+Each of the three consents SHALL be stored as a separate, individually timestamped record carrying the terms version in force at capture time and the channel it was captured on, not one blanket flag.
 
 #### Scenario: Consent records are queryable per application
 - **GIVEN** a successfully submitted application
 - **WHEN** its consent records are read
-- **THEN** each of the three consents has its own timestamp and terms version stored
+- **THEN** each of the three consents has its own timestamp, terms version, and channel stored
+
+#### Scenario: Digital submission records the digital channel
+- **GIVEN** a borrower submitting their own application through the digital channel
+- **WHEN** the submission succeeds
+- **THEN** each of its consent records carries the digital channel
+
+#### Scenario: Branch-assisted submission records the branch channel
+- **GIVEN** a branch officer submitting a branch-assisted application
+- **WHEN** the submission succeeds
+- **THEN** each of its consent records carries the branch channel
 
 ### Requirement: A duplicate open application is blocked
 A new submission for the same borrower and product SHALL be rejected, naming the existing application, whenever that borrower already has an application for that product in any stage other than Disbursed, Declined, or Withdrawn.
@@ -530,17 +540,22 @@ Every branch-assisted submission attempt SHALL be recorded in the audit log agai
 - **THEN** it includes an entry for the acting officer naming the borrower's id and that the outcome was not successful, with no customer email or other contact detail in the entry
 
 ### Requirement: A compliance user can list every consent record for their tenant
-A compliance-role staff user SHALL be able to retrieve every consent record for their tenant, newest-first, each naming its kind, terms version, capture timestamp, and the linked application id and borrower (id and email). The list SHALL be filterable by consent kind and searchable by borrower email or application id. Staff who are not compliance SHALL be refused.
+A compliance-role staff user SHALL be able to retrieve every consent record for their tenant, newest-first, each naming its kind, terms version, capture timestamp, channel, and the linked application id and borrower (id and email). The list SHALL be filterable by consent kind and by channel, and searchable by borrower email or application id. Staff who are not compliance SHALL be refused.
 
 #### Scenario: Compliance lists every consent record
 - **GIVEN** a signed-in compliance user and consent records across more than one application
 - **WHEN** they request the consent-records list
-- **THEN** every consent record for their tenant is returned, newest-first, each naming its kind, terms version, capture timestamp, application id, and borrower id and email
+- **THEN** every consent record for their tenant is returned, newest-first, each naming its kind, terms version, capture timestamp, channel, application id, and borrower id and email
 
 #### Scenario: Filtering by consent kind
 - **GIVEN** consent records of more than one kind
 - **WHEN** compliance requests the list filtered to one kind
 - **THEN** only records of that kind are returned
+
+#### Scenario: Filtering by channel
+- **GIVEN** consent records captured on more than one channel
+- **WHEN** compliance requests the list filtered to one channel
+- **THEN** only records captured on that channel are returned
 
 #### Scenario: Searching by borrower email
 - **GIVEN** consent records belonging to more than one borrower

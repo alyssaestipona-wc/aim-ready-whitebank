@@ -1,5 +1,4 @@
 import {
-  analyzeBankStatementRequestSchema,
   analyzeBankStatementResponseSchema,
   approvalsSummarySchema,
   approvePreviewResponseSchema,
@@ -24,10 +23,8 @@ import {
   staffApplicationListResponseSchema,
   submitBookingRequestSchema,
   submitBookingResponseSchema,
-  uploadDocumentRequestSchema,
   uploadDocumentResponseSchema,
   verifyDocumentResponseSchema,
-  type AnalyzeBankStatementRequest,
   type AnalyzeBankStatementResponse,
   type ApprovalsSummaryResponse,
   type ApprovePreviewResponse,
@@ -52,7 +49,6 @@ import {
   type StaffApplicationListItem,
   type SubmitBookingRequest,
   type SubmitBookingResponse,
-  type UploadDocumentRequest,
   type UploadDocumentResponse,
   type VerifyDocumentResponse,
 } from "@aim-ready/contracts"
@@ -205,21 +201,36 @@ export async function returnToOfficer(id: string): Promise<Result<ReturnToOffice
 
 export async function uploadDocument(
   id: string,
-  dto: UploadDocumentRequest,
+  dto: { itemId: string; fileName: string; sizeBytes: number; mimeType: string },
 ): Promise<Result<UploadDocumentResponse>> {
-  const requestParsed = uploadDocumentRequestSchema.safeParse(dto)
-  if (!requestParsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  const form = new FormData()
+  form.append("itemId", dto.itemId)
+  form.append("file", syntheticFile(dto.fileName, dto.sizeBytes, dto.mimeType))
 
   const r = await proxyFetch(`/applications/${encodeURIComponent(id)}/documents`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(requestParsed.data),
+    body: form,
   })
   if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : UNAVAILABLE_ERROR }
   const parsed = uploadDocumentResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
   return { ok: true, data: parsed.data }
+}
+
+/**
+ * Builds a real `File` of exactly the chosen size/type/name, filled with a
+ * deterministic, repeating, clearly-labeled synthetic byte pattern - the
+ * canned `UPLOAD_CHOICES`/`BANK_STATEMENT_CHOICES` dropdown's own
+ * "ok / wrong type / too big" choices stay a deliberate UX shortcut (not a
+ * real file picker), but what travels to apps/api and lands in real
+ * storage is now a genuine file, not just asserted metadata (fixes the
+ * whole-app bug scan's "no real file storage exists anywhere" finding).
+ */
+function syntheticFile(fileName: string, sizeBytes: number, mimeType: string): File {
+  const pattern = "WHITEBANK-LENDING-SIMULATED-DOCUMENT-BYTES-"
+  const repeated = pattern.repeat(Math.max(1, Math.ceil(sizeBytes / pattern.length)))
+  return new File([repeated.slice(0, sizeBytes)], fileName, { type: mimeType })
 }
 
 export async function verifyDocument(id: string, itemId: string): Promise<Result<VerifyDocumentResponse>> {
@@ -236,15 +247,14 @@ export async function verifyDocument(id: string, itemId: string): Promise<Result
 
 export async function analyzeBankStatement(
   id: string,
-  dto: AnalyzeBankStatementRequest,
+  dto: { fileName: string; sizeBytes: number; mimeType: string },
 ): Promise<Result<AnalyzeBankStatementResponse>> {
-  const requestParsed = analyzeBankStatementRequestSchema.safeParse(dto)
-  if (!requestParsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  const form = new FormData()
+  form.append("file", syntheticFile(dto.fileName, dto.sizeBytes, dto.mimeType))
 
   const r = await proxyFetch(`/applications/${encodeURIComponent(id)}/analyze-bank-statement`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(requestParsed.data),
+    body: form,
   })
   if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : UNAVAILABLE_ERROR }
   const parsed = analyzeBankStatementResponseSchema.safeParse(r.body)

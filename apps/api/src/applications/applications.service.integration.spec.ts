@@ -1,4 +1,7 @@
 import 'reflect-metadata';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   BadRequestException,
   NotFoundException,
@@ -19,6 +22,9 @@ import { TenantConfigEntity } from '../tenant-config/tenant-config.entity';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
 import { LoanAccountEntity } from '../core-banking/loan-account.entity';
 import { CoreBankingService } from '../core-banking/core-banking.service';
+import { DocumentStorageService } from './document-storage.service';
+import { DocumentTemplateService } from './document-template.service';
+import { DocumentSigningService } from './document-signing.service';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
 import { ApplicationEntity, type Recommendation } from './application.entity';
 import { ApplicationDraftEntity } from './application-draft.entity';
@@ -76,6 +82,9 @@ describe('ApplicationsService (integration)', () => {
   let auditLog: AuditLogService;
   let loanAccountRepo: Repository<LoanAccountEntity>;
   let coreBanking: CoreBankingService;
+  let documentStorage: DocumentStorageService;
+  let documentTemplates: DocumentTemplateService;
+  let documentSigning: DocumentSigningService;
   let service: ApplicationsService;
 
   const TENANT_ID = 'kalinaw';
@@ -87,6 +96,8 @@ describe('ApplicationsService (integration)', () => {
     limit: 100_000_000,
     grades: ['A', 'B', 'C'],
   };
+
+  const TEST_FILE_BUFFER = Buffer.from('synthetic-test-file-bytes');
 
   const validDto = (
     over: Partial<CreateApplicationDto> = {},
@@ -123,7 +134,14 @@ describe('ApplicationsService (integration)', () => {
     ...over,
   });
 
+  let storageDir: string;
+
   beforeAll(async () => {
+    storageDir = await mkdtemp(join(tmpdir(), 'wbl-test-documents-'));
+    process.env.DOCUMENT_STORAGE_DIR = storageDir;
+    documentStorage = new DocumentStorageService();
+    documentTemplates = new DocumentTemplateService();
+    documentSigning = new DocumentSigningService();
     dataSource = new DataSource({
       type: 'postgres',
       host: process.env.DB_HOST ?? '127.0.0.1',
@@ -165,11 +183,15 @@ describe('ApplicationsService (integration)', () => {
       tenantConfig,
       auditLog,
       coreBanking,
+      documentStorage,
+      documentTemplates,
+      documentSigning,
     );
   });
 
   afterAll(async () => {
     await dataSource.destroy();
+    await rm(storageDir, { recursive: true, force: true });
   });
 
   beforeEach(async () => {
@@ -581,6 +603,9 @@ describe('ApplicationsService (integration)', () => {
       tenantConfig,
       auditLog,
       coreBanking,
+      documentStorage,
+      documentTemplates,
+      documentSigning,
     );
     await expect(
       brokenService.create(user(), validDto()),
@@ -671,8 +696,18 @@ describe('ApplicationsService (integration)', () => {
         result.applicationId,
       );
       expect(detail.documents).toEqual([
-        { itemId: 'gov-id', label: 'Government ID', status: 'Missing' },
-        { itemId: 'income-proof', label: 'Payslip', status: 'Missing' },
+        {
+          itemId: 'gov-id',
+          label: 'Government ID',
+          status: 'Missing',
+          downloadable: false,
+        },
+        {
+          itemId: 'income-proof',
+          label: 'Payslip',
+          status: 'Missing',
+          downloadable: false,
+        },
       ]);
     });
 
@@ -685,8 +720,18 @@ describe('ApplicationsService (integration)', () => {
         result.applicationId,
       );
       expect(detail.documents).toEqual([
-        { itemId: 'gov-id', label: 'Government ID', status: 'Missing' },
-        { itemId: 'income-proof', label: 'Business permit', status: 'Missing' },
+        {
+          itemId: 'gov-id',
+          label: 'Government ID',
+          status: 'Missing',
+          downloadable: false,
+        },
+        {
+          itemId: 'income-proof',
+          label: 'Business permit',
+          status: 'Missing',
+          downloadable: false,
+        },
       ]);
     });
 
@@ -744,6 +789,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.findAllForTenant(user(), {}),
@@ -764,6 +812,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.findOneForTenant(
@@ -852,6 +903,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.revealGovernmentId(
@@ -1355,6 +1409,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.decide(user(), '11111111-1111-1111-1111-111111111111', {
@@ -1554,6 +1611,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.recommend(
@@ -1774,6 +1834,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.approvalsSummary(user()),
@@ -1914,6 +1977,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.previewApproval(
@@ -2089,6 +2155,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.disclosureForBorrower(
@@ -2111,22 +2180,35 @@ describe('ApplicationsService (integration)', () => {
       expect(res.ok).toBe(true);
       if (!res.ok) throw new Error('expected success');
       expect(res.checklist).toEqual([
-        { itemId: 'gov-id', label: 'Government ID', status: 'Missing' },
-        { itemId: 'income-proof', label: 'Payslip', status: 'Missing' },
+        {
+          itemId: 'gov-id',
+          label: 'Government ID',
+          status: 'Missing',
+          downloadable: false,
+        },
+        {
+          itemId: 'income-proof',
+          label: 'Payslip',
+          status: 'Missing',
+          downloadable: false,
+        },
         {
           itemId: 'disclosure-statement',
           label: 'Disclosure statement',
           status: 'Acknowledged',
+          downloadable: true,
         },
         {
           itemId: 'loan-agreement',
           label: 'Loan agreement',
           status: 'Sent for signature',
+          downloadable: true,
         },
         {
           itemId: 'promissory-note',
           label: 'Promissory note',
           status: 'Sent for signature',
+          downloadable: true,
         },
       ]);
 
@@ -2278,6 +2360,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.acceptOffer(
@@ -2315,16 +2400,19 @@ describe('ApplicationsService (integration)', () => {
             itemId: 'disclosure-statement',
             label: 'Disclosure statement',
             status: 'Acknowledged',
+            downloadable: true,
           },
           {
             itemId: 'loan-agreement',
             label: 'Loan agreement',
             status: 'Signed',
+            downloadable: true,
           },
           {
             itemId: 'promissory-note',
             label: 'Promissory note',
             status: 'Signed',
+            downloadable: true,
           },
         ]),
       );
@@ -2473,6 +2561,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.signClosingDocuments(
@@ -2766,6 +2857,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.checkBooking(
@@ -3034,6 +3128,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.loanForBorrower(
@@ -3053,12 +3150,23 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'id.pdf',
         sizeBytes: 1_000_000,
         mimeType: 'application/pdf',
+        buffer: TEST_FILE_BUFFER,
       });
       expect(res.ok).toBe(true);
       if (!res.ok) throw new Error('expected success');
       expect(res.checklist).toEqual([
-        { itemId: 'gov-id', label: 'Government ID', status: 'Received' },
-        { itemId: 'income-proof', label: 'Payslip', status: 'Missing' },
+        {
+          itemId: 'gov-id',
+          label: 'Government ID',
+          status: 'Received',
+          downloadable: true,
+        },
+        {
+          itemId: 'income-proof',
+          label: 'Payslip',
+          status: 'Missing',
+          downloadable: false,
+        },
       ]);
     });
 
@@ -3070,6 +3178,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'id.heic',
         sizeBytes: 1_000_000,
         mimeType: 'image/heic',
+        buffer: TEST_FILE_BUFFER,
       });
       expect(res).toEqual({
         ok: false,
@@ -3092,6 +3201,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'id.pdf',
         sizeBytes: 41 * 1024 * 1024,
         mimeType: 'application/pdf',
+        buffer: TEST_FILE_BUFFER,
       });
       expect(res).toEqual({
         ok: false,
@@ -3128,6 +3238,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'id.pdf',
         sizeBytes: 1_000_000,
         mimeType: 'application/pdf',
+        buffer: TEST_FILE_BUFFER,
       });
       expect(firstUpload.ok).toBe(true);
 
@@ -3175,6 +3286,7 @@ describe('ApplicationsService (integration)', () => {
           fileName: 'id.pdf',
           sizeBytes: 1_000_000,
           mimeType: 'application/pdf',
+          buffer: TEST_FILE_BUFFER,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
@@ -3195,6 +3307,7 @@ describe('ApplicationsService (integration)', () => {
           fileName: 'id.pdf',
           sizeBytes: 1_000_000,
           mimeType: 'application/pdf',
+          buffer: TEST_FILE_BUFFER,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
@@ -3211,6 +3324,7 @@ describe('ApplicationsService (integration)', () => {
             fileName: 'id.pdf',
             sizeBytes: 1_000_000,
             mimeType: 'application/pdf',
+            buffer: TEST_FILE_BUFFER,
           },
         ),
       ).rejects.toBeInstanceOf(NotFoundException);
@@ -3230,6 +3344,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.uploadDocument(
@@ -3240,6 +3357,7 @@ describe('ApplicationsService (integration)', () => {
             fileName: 'id.pdf',
             sizeBytes: 1_000_000,
             mimeType: 'application/pdf',
+            buffer: TEST_FILE_BUFFER,
           },
         ),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
@@ -3255,6 +3373,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'id.pdf',
         sizeBytes: 1_000_000,
         mimeType: 'application/pdf',
+        buffer: TEST_FILE_BUFFER,
       });
       const res = await service.verifyDocument(
         user(),
@@ -3290,6 +3409,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'id.pdf',
         sizeBytes: 1_000_000,
         mimeType: 'application/pdf',
+        buffer: TEST_FILE_BUFFER,
       });
       await service.verifyDocument(user(), result.applicationId, 'gov-id');
       const res = await service.verifyDocument(
@@ -3329,6 +3449,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.verifyDocument(
@@ -3461,6 +3584,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.segregationOfDuties(TENANT_ID),
@@ -3634,6 +3760,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.consentRecords(TENANT_ID),
@@ -3667,6 +3796,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'statement.pdf',
         sizeBytes: 1_000_000,
         mimeType: 'application/pdf',
+        buffer: TEST_FILE_BUFFER,
       });
       expect(res.ok).toBe(true);
       if (!res.ok) throw new Error('expected success');
@@ -3687,6 +3817,7 @@ describe('ApplicationsService (integration)', () => {
           fileName: 'statement.pdf',
           sizeBytes: 1_000_000,
           mimeType: 'application/pdf',
+          buffer: TEST_FILE_BUFFER,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
@@ -3701,6 +3832,7 @@ describe('ApplicationsService (integration)', () => {
           fileName: 'statement.pdf',
           sizeBytes: 1_000_000,
           mimeType: 'application/pdf',
+          buffer: TEST_FILE_BUFFER,
         }),
       ).rejects.toBeInstanceOf(BadRequestException);
     });
@@ -3711,6 +3843,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'statement.heic',
         sizeBytes: 1_000_000,
         mimeType: 'image/heic',
+        buffer: TEST_FILE_BUFFER,
       });
       expect(res).toEqual({
         ok: false,
@@ -3726,6 +3859,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'statement.pdf',
         sizeBytes: 41 * 1024 * 1024,
         mimeType: 'application/pdf',
+        buffer: TEST_FILE_BUFFER,
       });
       expect(res).toEqual({
         ok: false,
@@ -3743,6 +3877,7 @@ describe('ApplicationsService (integration)', () => {
         fileName: 'statement.pdf',
         sizeBytes: 1_000_000,
         mimeType: 'application/pdf',
+        buffer: TEST_FILE_BUFFER,
       });
       expect(firstRun.ok).toBe(true);
 
@@ -3784,6 +3919,7 @@ describe('ApplicationsService (integration)', () => {
             fileName: 'statement.pdf',
             sizeBytes: 1_000_000,
             mimeType: 'application/pdf',
+            buffer: TEST_FILE_BUFFER,
           },
         ),
       ).rejects.toBeInstanceOf(NotFoundException);
@@ -3803,6 +3939,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.analyzeBankStatement(
@@ -3812,6 +3951,7 @@ describe('ApplicationsService (integration)', () => {
             fileName: 'statement.pdf',
             sizeBytes: 1_000_000,
             mimeType: 'application/pdf',
+            buffer: TEST_FILE_BUFFER,
           },
         ),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
@@ -3913,6 +4053,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.findMineForBorrower(user()),
@@ -4046,6 +4189,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.pick(user(), '11111111-1111-1111-1111-111111111111'),
@@ -4188,6 +4334,9 @@ describe('ApplicationsService (integration)', () => {
         tenantConfig,
         auditLog,
         coreBanking,
+        documentStorage,
+        documentTemplates,
+        documentSigning,
       );
       await expect(
         brokenService.requestInfo(

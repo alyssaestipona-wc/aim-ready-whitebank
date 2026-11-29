@@ -1,0 +1,21 @@
+# Tasks
+
+- [x] Add `multer`, `@types/multer`, `pdf-lib`, `node-forge`, `@types/node-forge`, `@signpdf/signpdf`, `@signpdf/signer-p12`, `@signpdf/placeholder-pdf-lib` to `apps/api/package.json`.
+- [x] Add `storageKey: string | null` to `DocumentItem` (`apps/api/src/applications/application.entity.ts`).
+- [x] New `DocumentStorageService` (`apps/api/src/applications/document-storage.service.ts`): `save()`/`read()` against local disk under `DOCUMENT_STORAGE_DIR`.
+- [x] New `DocumentTemplateService` (`apps/api/src/applications/document-template.service.ts`): builds the three closing-document PDFs via `pdf-lib`, populated from `disclosure()` + case data.
+- [x] New `DocumentSigningService` (`apps/api/src/applications/document-signing.service.ts`): self-signed cert (lazy, cached), `sign(pdfBytes, signerName)` via `@signpdf/*`.
+- [x] Register all three as providers in `applications.module.ts`.
+- [x] `uploadDocument()`: accept a real `Buffer` (via controller's `FileInterceptor`), derive fileName/sizeBytes/mimeType from the real file, store it, set `storageKey`.
+- [x] `analyzeBankStatement()`: same real-file storage change (plus a new `bankStatementStorageKey` column on `ApplicationEntity`, since the analysis itself has no per-item checklist entry to carry a storage key).
+- [x] `acceptOffer()`: generate the three closing-document PDFs, store them, set real `storageKey`/`sizeBytes`/`mimeType` (replacing the `sizeBytes: 0` placeholder).
+- [x] `signClosingDocuments()`: for each pending loan-agreement/promissory-note item, read its stored unsigned PDF, sign it, store the signed bytes under a new storage key, update the item.
+- [x] New `downloadDocument()` service method + `GET /applications/:id/documents/:itemId/file` controller route, gated by tenant-staff-or-owning-borrower.
+- [x] `checklistFor()`: add `downloadable` (`storageKey != null`) to each returned item.
+- [x] `packages/contracts`: add `downloadable: z.boolean()` to `documentChecklistItemSchema`; remove `uploadDocumentRequestSchema`/`analyzeBankStatementRequestSchema` (no longer JSON bodies); shrink `UploadDocumentDto`/`AnalyzeBankStatementDto` to match (itemId only / nothing).
+- [x] `apps/backoffice`: `uploadDocument()`/`analyzeBankStatement()` actions build a real synthetic `Blob` of the chosen size and send real `multipart/form-data`, not JSON metadata.
+- [x] `apps/backoffice`'s and `apps/web`'s `api/proxy/[...path]/route.ts`: forward the request body via `request.arrayBuffer()` instead of `request.text()` (binary-safe for multipart, both directions).
+- [x] Add a download link/button wherever a checklist item's status already renders in `apps/backoffice`'s live case detail screen and `apps/web`'s closing-documents UI, shown when `downloadable` is true.
+- [x] ADR-0012: local-disk storage + self-signed demo-grade certificate, both explicitly swappable.
+- [x] Tests: `DocumentStorageService`, `DocumentTemplateService`, `DocumentSigningService` unit tests; `uploadDocument`/`analyzeBankStatement`/`acceptOffer`/`signClosingDocuments`/new download route integration tests; `apps/backoffice`/`apps/web` proxy tests updated for binary-safe body forwarding.
+- [x] Run every affected test suite; confirm green.

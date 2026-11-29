@@ -26,7 +26,9 @@ async function handle(request: NextRequest, path: string[]): Promise<NextRespons
     headers: { Authorization: `Bearer ${token}`, ...(contentType ? { "Content-Type": contentType } : {}) },
   }
   if (request.method !== "GET" && request.method !== "HEAD") {
-    init.body = await request.text()
+    // Binary-safe for both JSON and multipart/form-data bodies alike -
+    // `.text()` risked corrupting non-UTF-8 multipart boundaries.
+    init.body = await request.arrayBuffer()
   }
 
   let upstream: Response
@@ -36,8 +38,16 @@ async function handle(request: NextRequest, path: string[]): Promise<NextRespons
     return NextResponse.json({ ok: false, error: "We can't reach the server right now. Try again shortly." }, { status: 502 })
   }
 
-  const text = await upstream.text()
-  return new NextResponse(text, { status: upstream.status, headers: { "Content-Type": upstream.headers.get("content-type") ?? "application/json" } })
+  // Binary-safe on the way back too - a downloaded document (application/pdf) must not round-trip through text decoding.
+  const body = await upstream.arrayBuffer()
+  const disposition = upstream.headers.get("content-disposition")
+  return new NextResponse(body, {
+    status: upstream.status,
+    headers: {
+      "Content-Type": upstream.headers.get("content-type") ?? "application/json",
+      ...(disposition ? { "Content-Disposition": disposition } : {}),
+    },
+  })
 }
 
 type RouteContext = { params: Promise<{ path: string[] }> }

@@ -261,6 +261,33 @@ function SignDocumentsAction({ applicationId, onDone }: { applicationId: string;
   )
 }
 
+const CLOSING_DOCUMENT_ITEMS = [
+  { itemId: "disclosure-statement", label: "Disclosure statement" },
+  { itemId: "loan-agreement", label: "Loan agreement" },
+  { itemId: "promissory-note", label: "Promissory note" },
+] as const
+
+/**
+ * Download links for the real, generated-and-signed closing documents
+ * (DOC-4) once they exist (`Booking` stage onward) - fixes the whole-app
+ * bug scan's "no real document generation anywhere" finding. The three
+ * item ids are fixed (`requiredClosingDocumentItems()` in apps/api), not
+ * fetched per-application, since this screen doesn't otherwise read the
+ * per-item checklist - a missing/undownloadable item 404s from the proxy
+ * same as any other not-found document, not a broken link silently.
+ */
+function ClosingDocumentLinks({ applicationId }: { applicationId: string }) {
+  return (
+    <div className="mt-2.5 flex flex-col gap-1 text-sm">
+      {CLOSING_DOCUMENT_ITEMS.map((item) => (
+        <a key={item.itemId} href={`/api/proxy/applications/${applicationId}/documents/${item.itemId}/file`}>
+          Download {item.label}
+        </a>
+      ))}
+    </div>
+  )
+}
+
 /**
  * Real, non-simulated screen: the borrower's own applications from
  * apps/api (borrower-real-application-status) - distinct from the
@@ -346,6 +373,7 @@ export default function MyApplicationsPage() {
                 </>
               )}
               {a.stage === "Documentation" && <SignDocumentsAction applicationId={a.id} onDone={load} />}
+              {(a.stage === "Booking" || a.stage === "Disbursed") && <ClosingDocumentLinks applicationId={a.id} />}
               {a.stage === "Disbursed" && <LoanView applicationId={a.id} />}
             </BwCard>
           )

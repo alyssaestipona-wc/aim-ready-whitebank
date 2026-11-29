@@ -718,3 +718,31 @@ export const OVERRIDE_REASON_CODES = [
   "Risk higher than the score suggests",
   "Lower amount keeps repayments affordable",
 ] as const
+
+/**
+ * CMP-1's real, tenant-wide, append-only audit trail (`apps/api/src/
+ * audit-log`). `detail` is deliberately free-form (`z.record(z.string(), z.unknown())`)
+ * - every action that calls `AuditLogService.record()` writes its own shape
+ * there (e.g. `{applicationId}`, `{loanNo, applicationId}`,
+ * `{method, path, requiredRoles}` for a permission refusal) and this schema
+ * only needs to validate that a row's envelope is well-formed, not any one
+ * action's own payload shape.
+ */
+export const auditLogListItemSchema = z.object({
+  id: z.string().min(1),
+  action: z.string().min(1),
+  actorId: z.string().min(1),
+  actorEmail: z.string().min(1),
+  actorRole: z.string().min(1),
+  // Not `.min(1)`: `AuditLogEntity.reason` is a plain, unconstrained string
+  // column - every current call site happens to pass a real reason code,
+  // but nothing backend-side guarantees that, so this schema shouldn't
+  // claim a stricter invariant than the entity itself enforces.
+  reason: z.string(),
+  detail: z.record(z.string(), z.unknown()),
+  createdAt: z.string().min(1),
+})
+export type AuditLogListItem = z.infer<typeof auditLogListItemSchema>
+
+export const auditLogListResponseSchema = z.array(auditLogListItemSchema)
+export type AuditLogListResponse = z.infer<typeof auditLogListResponseSchema>

@@ -200,7 +200,7 @@ The real application detail screen SHALL offer Approve, Decline, and Return to o
 - **THEN** no decision is sent and the application is unchanged
 
 ### Requirement: Real approvals queue for the approver role
-The console SHALL offer a real (non-simulated) approvals queue screen, reading from `apps/api`, distinct from the existing simulated `/approvals` screen and from the existing real applications list. It SHALL list real `Approval`-stage applications.
+The console SHALL offer a real (non-simulated) approvals queue screen, reading from `apps/api`. It SHALL list real `Approval`-stage applications. It SHALL be the approver role's default landing screen.
 
 #### Scenario: Approver opens the real approvals queue
 - **GIVEN** a signed-in approver with real `Approval`-stage applications in their tenant
@@ -211,6 +211,11 @@ The console SHALL offer a real (non-simulated) approvals queue screen, reading f
 - **GIVEN** a staff user who is not an approver
 - **WHEN** they open the console's navigation
 - **THEN** the real approvals queue route is not offered, and a direct request for it is refused
+
+#### Scenario: Approver signs in and lands on the real approvals queue
+- **GIVEN** an approver's valid credentials
+- **WHEN** they sign in
+- **THEN** they land directly on the real approvals queue
 
 ### Requirement: The real approvals queue shows real KPI tiles
 The real approvals queue SHALL show KPI tiles (waiting on the approver, decided today, overrides this week, median time to decide), computed from real data, never hardcoded.
@@ -250,12 +255,17 @@ The console SHALL offer a real (non-simulated) read-only view of the approver's 
 - **THEN** the real delegated-authority view route is not offered, and a direct request for it is refused
 
 ### Requirement: Real applications screen offers queue tabs and a Pick action
-The real applications list screen SHALL offer My queue, Team queue, and Unassigned tabs. The Unassigned tab SHALL offer a Pick action on each row, available only to the officer role.
+The real applications list screen SHALL offer My queue, Team queue, and Unassigned tabs. The Team queue tab SHALL be scoped to the shared `Review`/`Info requested` referral pool, not every application regardless of stage. The Unassigned tab SHALL offer a Pick action on each row, available only to the officer role. Each row SHALL show the applicant's name and the decision pipeline's top referral reason (empty for a straight-through auto-approve), alongside product, amount, tenor, stage, decision outcome, and grade. This screen SHALL be the landing screen for the `branch` and `officer` roles, replacing the retired simulated `/queues` screen.
 
 #### Scenario: Officer switches between queue tabs
 - **GIVEN** a signed-in officer on the real applications screen
 - **WHEN** they select the My queue, Team queue, or Unassigned tab
 - **THEN** the list shows only the applications that tab's filter matches
+
+#### Scenario: Team queue is scoped to the shared referral pool
+- **GIVEN** applications in Review, Info requested, Approval, and Disbursed stages in the tenant
+- **WHEN** a staff user opens the Team queue tab
+- **THEN** only the Review and Info-requested applications appear, regardless of who they are assigned to
 
 #### Scenario: Officer picks an unassigned application
 - **GIVEN** an officer on the Unassigned tab
@@ -266,6 +276,11 @@ The real applications list screen SHALL offer My queue, Team queue, and Unassign
 - **GIVEN** a staff user who is not an officer, on the Unassigned tab
 - **WHEN** the tab renders
 - **THEN** no Pick action is shown
+
+#### Scenario: A branch officer or loan officer lands on the real work-queues screen after sign-in
+- **GIVEN** a branch officer or loan officer signing in
+- **WHEN** sign-in succeeds
+- **THEN** they land on the real work-queues screen (`/live-applications`), not the retired simulated `/queues` screen
 
 ### Requirement: Officer review actions
 In Review, the owning loan officer SHALL be able to:
@@ -636,7 +651,9 @@ The console SHALL offer a real (non-simulated) consent records screen, reading f
 - **THEN** the screen shows only records captured on that channel
 
 ### Requirement: Real booking queue screen for loan operations
-The console SHALL offer a real (non-simulated) booking queue screen, reading from `apps/api`, reachable only by `ops` and `opssup` roles. It SHALL list real `Booking` and `Pending checker` stage applications, let an `ops` user submit a ready application for booking, and let an `opssup` user check a submitted one. It SHALL also offer an exceptions section listing `Booking`-stage applications with a recorded failure (product, amount, tenor, failure reason, idempotency key, attempt count) with a retry action that resubmits using the application's existing idempotency key, and a reconciliation section showing bookings sent, accounts confirmed, open exceptions, and duplicates detected, computed fresh on load.
+The console SHALL offer a real (non-simulated) booking queue screen, reading from `apps/api`, reachable only by `ops` and `opssup` roles. It SHALL be `ops` and `opssup`'s default landing screen. It SHALL list real `Booking` and `Pending checker` stage applications, let an `ops` user submit a ready application for booking, and let an `opssup` user check a submitted one. It SHALL also offer an exceptions section listing `Booking`-stage applications with a recorded failure (product, amount, tenor, failure reason, idempotency key, attempt count) with a retry action that resubmits using the application's existing idempotency key, and a reconciliation section showing bookings sent, accounts confirmed, open exceptions, and duplicates detected, computed fresh on load.
+
+Before submission, the screen SHALL show the real pre-booking checklist (approvals complete, documents signed, KYC valid within 12 months, disbursement account verified), computed live with no side effects, and SHALL disable submission until every item passes, naming the outstanding item when it does not.
 
 #### Scenario: Ops submits a booking from the queue screen
 - **GIVEN** a signed-in `ops` user viewing a `Booking`-stage application with documents fully signed
@@ -673,6 +690,21 @@ The console SHALL offer a real (non-simulated) booking queue screen, reading fro
 - **WHEN** the reconciliation section loads
 - **THEN** it shows bookings sent, accounts confirmed, open exceptions, and duplicates detected, freshly computed from `apps/api`, not a cached or hardcoded value
 
+#### Scenario: Ops and opssup sign in and land on the real booking queue
+- **GIVEN** an `ops` or `opssup` user's valid credentials
+- **WHEN** they sign in
+- **THEN** they land directly on the real booking queue
+
+#### Scenario: Selecting a Booking-stage row shows its real pre-booking checklist
+- **GIVEN** an `ops` user on the booking queue screen with a `Booking`-stage row
+- **WHEN** they select that row
+- **THEN** the screen shows the real pass/fail state of every pre-booking checklist item for that application
+
+#### Scenario: Submission is disabled until every checklist item passes
+- **GIVEN** a selected `Booking`-stage row with at least one failing checklist item
+- **WHEN** the `ops` user views the submit action
+- **THEN** it is disabled and names the outstanding item
+
 ### Requirement: Real application detail shows bureau/relationship data and a masked, revealable government ID
 The real application detail screen SHALL show the borrower's bureau score, trade lines, utilisation, delinquencies, deposit balance, monthly inflows, and existing-loans count, alongside the government ID masked by default. A "Reveal" action SHALL show the real, unmasked ID for the remainder of that page view.
 
@@ -695,3 +727,16 @@ The real application detail screen SHALL show the borrower's bureau score, trade
 - **GIVEN** a staff user viewing a real application's detail with the government ID masked
 - **WHEN** they select "Reveal" and the request fails
 - **THEN** an inline error is shown and the page does not crash
+
+### Requirement: Real work-queues screen shows real KPI tiles
+The real work-queues screen SHALL show KPI tiles for the staff user's own queue count, the team queue count, the count of team-queue cases past their SLA, and the tenant's bank-wide count of open applications, computed from real data via a dedicated endpoint, never hardcoded.
+
+#### Scenario: KPI tiles reflect real data
+- **GIVEN** a signed-in staff user with real applications in various stages and ownership across their tenant
+- **WHEN** the real work-queues screen renders
+- **THEN** each KPI tile shows the real, current count for their tenant, not a fixed placeholder value
+
+#### Scenario: KPI tiles degrade silently when the counts endpoint fails
+- **GIVEN** the real work-queues screen's list of applications has already loaded
+- **WHEN** the separate queue-counts request fails
+- **THEN** the KPI tiles are simply not shown, and the application list itself is unaffected

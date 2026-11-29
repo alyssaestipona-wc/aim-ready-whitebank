@@ -183,6 +183,7 @@ export type CreateBranchApplicationRequest = z.infer<typeof createBranchApplicat
 /** A tenant-scoped staff list row. `outcome`/`grade` are read off the stored decision record. */
 export const staffApplicationListItemSchema = z.object({
   id: z.string().min(1),
+  applicantName: z.string().min(1),
   productCode: z.string().min(1),
   amount: z.number().int(),
   tenor: z.number().int(),
@@ -190,12 +191,24 @@ export const staffApplicationListItemSchema = z.object({
   outcome: z.string().min(1),
   grade: z.string().min(1).nullable(),
   assigneeId: z.string().min(1).nullable(),
+  /** The decision pipeline's own referral/knockout trigger text; "" when none applied (straight-through auto-approve). */
+  referralReason: z.string(),
   slaHoursLeft: z.number().nullable(),
 })
 export type StaffApplicationListItem = z.infer<typeof staffApplicationListItemSchema>
 
 export const staffApplicationListResponseSchema = z.array(staffApplicationListItemSchema)
 export type StaffApplicationListResponse = z.infer<typeof staffApplicationListResponseSchema>
+
+/** Real counts behind WF-1's queue-screen KPI tiles (My queue / Team queue / Unassigned / Past SLA / Bank-wide open). */
+export const queueCountsSchema = z.object({
+  mine: z.number().int().nonnegative(),
+  team: z.number().int().nonnegative(),
+  unassigned: z.number().int().nonnegative(),
+  pastSla: z.number().int().nonnegative(),
+  bankWideOpen: z.number().int().nonnegative(),
+})
+export type QueueCounts = z.infer<typeof queueCountsSchema>
 
 /**
  * A borrower's own list row. Deliberately narrower than
@@ -503,6 +516,20 @@ export const approvePreviewResponseSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string().min(1) }),
 ])
 export type ApprovePreviewResponse = z.infer<typeof approvePreviewResponseSchema>
+
+/** BKG-1's pre-booking checklist, read-only - real checks, shown before the user ever clicks submit. */
+export const bookingChecklistResponseSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    items: z.array(z.object({
+      label: z.string().min(1),
+      pass: z.boolean(),
+      value: z.string().min(1),
+    })),
+  }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type BookingChecklistResponse = z.infer<typeof bookingChecklistResponseSchema>
 
 /** WF-11's "Segregation of duties screen": blocked self-approval attempts (from the audit log) plus every clean maker-checker pair (derived from already-decided applications). */
 export const segregationOfDutiesResponseSchema = z.object({

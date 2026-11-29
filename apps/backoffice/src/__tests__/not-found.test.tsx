@@ -10,6 +10,6 @@ describe("unknown route", () => {
     setup("officer", "/nowhere")
     renderWithToasts(<NotFound />)
     expect(screen.getByRole("heading", { name: "Not found" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Go to my work" })).toHaveAttribute("href", "/queues")
+    expect(screen.getByRole("link", { name: "Go to my work" })).toHaveAttribute("href", "/live-applications")
   })
 })

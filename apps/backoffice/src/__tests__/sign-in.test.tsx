@@ -32,7 +32,7 @@ describe("staff sign-in", () => {
   })
 
   const LANDINGS: Array<[RoleKey, string]> = [
-    ["branch", "/queues"], ["officer", "/queues"], ["approver", "/approvals"], ["ops", "/booking"], ["opssup", "/booking"], ["risk", "/reports/decisioning"], ["compliance", "/compliance/audit"],
+    ["branch", "/live-applications"], ["officer", "/live-applications"], ["approver", "/live-approvals"], ["ops", "/live-booking"], ["opssup", "/live-booking"], ["risk", "/reports/decisioning"], ["compliance", "/compliance/audit"],
   ]
   it.each(LANDINGS)("%s lands on %s and the sign-in is audited", async (role, path) => {
     setup(null, "/sign-in")

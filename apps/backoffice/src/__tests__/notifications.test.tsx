@@ -11,7 +11,7 @@ import { nav } from "./nav-mock"
 
 describe("notification bell", () => {
   it("shows the unread count and loads 10 more on scroll", async () => {
-    setup("officer", "/queues")
+    setup("officer", "/live-applications")
     renderWithToasts(<NotificationBell />)
     const unread = staffNotifs(getState(), "officer").filter((n) => !n.read).length
     expect(screen.getByRole("button", { name: "Notifications" })).toHaveTextContent(String(unread))
@@ -24,7 +24,7 @@ describe("notification bell", () => {
   })
 
   it("opens a notification: marks it read and goes to its case", async () => {
-    setup("officer", "/queues")
+    setup("officer", "/live-applications")
     renderWithToasts(<NotificationBell />)
     await userEvent.click(screen.getByRole("button", { name: "Notifications" }))
     const target = staffNotifs(getState(), "officer").find((n) => !n.read && n.go?.startsWith("case:"))!
@@ -34,7 +34,7 @@ describe("notification bell", () => {
   })
 
   it("links to the notifications page", async () => {
-    setup("officer", "/queues")
+    setup("officer", "/live-applications")
     renderWithToasts(<NotificationBell />)
     await userEvent.click(screen.getByRole("button", { name: "Notifications" }))
     await userEvent.click(screen.getByRole("button", { name: "View all notifications" }))

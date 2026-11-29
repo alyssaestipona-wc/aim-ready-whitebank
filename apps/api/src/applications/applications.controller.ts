@@ -31,6 +31,7 @@ import {
   type ApprovalsSummary,
   type ApplicationDraftFields,
   type ApprovePreviewResult,
+  type BookingChecklistResult,
   type BookingExceptionItem,
   type BookingReconciliationView,
   type BorrowerApplicationListItem,
@@ -39,6 +40,7 @@ import {
   type DecideApplicationResult,
   type LoanView,
   type PickApplicationResult,
+  type QueueCounts,
   type RecommendApplicationResult,
   type RequestInfoResult,
   type ResendSignatureRequestResult,
@@ -157,6 +159,17 @@ export class ApplicationsController {
       { sub: user.sub, tenantId: user.tenantId },
       query,
     );
+  }
+
+  // Declared before `GET /:id` for the same reason as `mine` below.
+  @Get('queue-counts')
+  @Roles(...STAFF_ROLES)
+  queueCounts(@Req() req: RequestWithSession): Promise<QueueCounts> {
+    const user = req.user!;
+    return this.applications.queueCounts({
+      sub: user.sub,
+      tenantId: user.tenantId,
+    });
   }
 
   // Declared before `GET /:id` so NestJS matches the literal "mine" segment
@@ -567,6 +580,19 @@ export class ApplicationsController {
       },
       id,
       itemId,
+    );
+  }
+
+  @Get(':id/booking-checklist')
+  @Roles('ops', 'opssup')
+  bookingChecklist(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+  ): Promise<BookingChecklistResult> {
+    const user = req.user!;
+    return this.applications.bookingChecklist(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
     );
   }
 

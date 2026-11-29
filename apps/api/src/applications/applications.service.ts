@@ -66,7 +66,10 @@ import {
 import { DocumentSigningService } from './document-signing.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import type { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
-import type { ListApplicationsDto } from './dto/list-applications.dto';
+import {
+  TEAM_QUEUE_STAGES,
+  type ListApplicationsDto,
+} from './dto/list-applications.dto';
 import type { DecideApplicationDto } from './dto/decide-application.dto';
 import type { RequestInfoDto } from './dto/request-info.dto';
 import type { RecommendApplicationDto } from './dto/recommend-application.dto';
@@ -151,6 +154,7 @@ export type EstimateResult =
 
 export type StaffApplicationListItem = {
   id: string;
+  applicantName: string;
   productCode: string;
   amount: number;
   tenor: number;
@@ -158,7 +162,17 @@ export type StaffApplicationListItem = {
   outcome: Outcome;
   grade: Grade | null;
   assigneeId: string | null;
+  referralReason: string;
   slaHoursLeft: number | null;
+};
+
+/** Real counts behind WF-1's queue-screen KPI tiles. */
+export type QueueCounts = {
+  mine: number;
+  team: number;
+  unassigned: number;
+  pastSla: number;
+  bankWideOpen: number;
 };
 
 /**
@@ -314,6 +328,15 @@ export type SignClosingDocumentsResult =
 
 export type SubmitBookingResult =
   { ok: true; stage: 'Pending checker' } | { ok: false; error: string };
+
+export type BookingChecklistItem = {
+  label: string;
+  pass: boolean;
+  value: string;
+};
+
+export type BookingChecklistResult =
+  { ok: true; items: BookingChecklistItem[] } | { ok: false; error: string };
 
 export type CheckBookingResult =
   | { ok: true; stage: 'Disbursed'; loanNo: string }
@@ -1016,6 +1039,15 @@ export class ApplicationsService {
         "The unassigned queue only ever contains Review-stage applications; stage filter must be 'Review' or omitted.",
       );
     }
+    if (
+      filters.queue === 'team' &&
+      filters.stage &&
+      !TEAM_QUEUE_STAGES.includes(filters.stage)
+    ) {
+      throw new BadRequestException(
+        `The team queue only ever contains ${TEAM_QUEUE_STAGES.join('/')}-stage applications; stage filter must be one of those or omitted.`,
+      );
+    }
     let rows: ApplicationEntity[];
     try {
       rows = await this.applications.find({
@@ -1024,7 +1056,9 @@ export class ApplicationsService {
           stage:
             filters.queue === 'unassigned'
               ? 'Review'
-              : (filters.stage ?? undefined),
+              : filters.queue === 'team'
+                ? (filters.stage ?? In(TEAM_QUEUE_STAGES))
+                : (filters.stage ?? undefined),
           ...(filters.product ? { productCode: filters.product } : {}),
           ...(filters.queue === 'mine' ? { assigneeId: user.sub } : {}),
           ...(filters.queue === 'unassigned' ? { assigneeId: IsNull() } : {}),
@@ -1038,8 +1072,10 @@ export class ApplicationsService {
       );
       throw new ServiceUnavailableException('application_service_unavailable');
     }
+    const applicantNames = await this.applicantNamesFor(rows);
     return rows.map((r) => ({
       id: r.id,
+      applicantName: applicantNames.get(r.borrowerId) ?? 'Unknown applicant',
       productCode: r.productCode,
       amount: r.amount,
       tenor: r.tenor,
@@ -1047,8 +1083,62 @@ export class ApplicationsService {
       outcome: r.decision.outcome,
       grade: r.decision.grade,
       assigneeId: r.assigneeId,
+      referralReason: r.decision.trigger,
       slaHoursLeft: slaHoursLeft(r.stage, r.stageEnteredAt),
     }));
+  }
+
+  /** Batch-resolves borrower names for a list of applications in one query, not one lookup per row. */
+  private async applicantNamesFor(
+    rows: ApplicationEntity[],
+  ): Promise<Map<string, string>> {
+    const borrowerIds = [...new Set(rows.map((r) => r.borrowerId))];
+    if (borrowerIds.length === 0) return new Map();
+    const borrowers = await this.users.find({
+      where: { id: In(borrowerIds) },
+    });
+    return new Map(borrowers.map((u) => [u.id, u.name]));
+  }
+
+  /**
+   * Real counts behind WF-1's KPI tiles - mirrors `approvalsSummary()`'s own
+   * count-query pattern. `pastSla` is computed in application code (not a
+   * raw COUNT) because `slaHoursLeft` is derived from `stageEnteredAt` at
+   * read time, not a stored column; the team-queue pool is small enough in
+   * this build's scale that fetching it for this one extra pass is fine.
+   */
+  async queueCounts(user: SessionUser): Promise<QueueCounts> {
+    let mine: number;
+    let unassigned: number;
+    let bankWideOpen: number;
+    let teamRows: ApplicationEntity[];
+    try {
+      mine = await this.applications.count({
+        where: { tenantId: user.tenantId, assigneeId: user.sub },
+      });
+      unassigned = await this.applications.count({
+        where: {
+          tenantId: user.tenantId,
+          stage: 'Review',
+          assigneeId: IsNull(),
+        },
+      });
+      bankWideOpen = await this.applications.count({
+        where: { tenantId: user.tenantId, stage: In(OPEN_STAGES) },
+      });
+      teamRows = await this.applications.find({
+        where: { tenantId: user.tenantId, stage: In(TEAM_QUEUE_STAGES) },
+        select: ['stage', 'stageEnteredAt'],
+      });
+    } catch (err) {
+      this.logger.error('Queue counts failed: store unreachable', err as Error);
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    const pastSla = teamRows.filter((r) => {
+      const left = slaHoursLeft(r.stage, r.stageEnteredAt);
+      return left !== null && left < 0;
+    }).length;
+    return { mine, team: teamRows.length, unassigned, pastSla, bankWideOpen };
   }
 
   /**
@@ -3075,6 +3165,101 @@ export class ApplicationsService {
       };
     }
     return { ok: true };
+  }
+
+  /**
+   * BKG-1's pre-booking checklist, read-only - every item here is a real
+   * check against the same data `submitBooking()` itself enforces
+   * (reaching `Booking` stage already implies approvals-complete and
+   * documents-signed; KYC validity and disbursement-account verification
+   * are the two checks `submitBooking()` only runs at submit time). This
+   * lets a `Booking`-stage application's checklist be shown - and its
+   * submit action gated - before the user ever clicks submit, rather than
+   * only surfacing a failure after the fact.
+   */
+  async bookingChecklist(
+    user: SessionUser,
+    applicationId: string,
+  ): Promise<BookingChecklistResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    let borrower: UserEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+      borrower = application
+        ? await this.users.findOne({
+            where: { id: application.borrowerId },
+          })
+        : null;
+    } catch (err) {
+      this.logger.error(
+        'Booking checklist failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    if (
+      application.stage !== 'Booking' &&
+      application.stage !== 'Pending checker'
+    ) {
+      return {
+        ok: false,
+        error: 'This application is not at the booking stage.',
+      };
+    }
+
+    const approvalsComplete = application.decision.outcome === 'approve';
+    const signed = (application.documents ?? []).filter((d) =>
+      CLOSING_SIGNATURE_ITEM_IDS.includes(d.itemId),
+    );
+    const documentsSigned =
+      signed.length === CLOSING_SIGNATURE_ITEM_IDS.length &&
+      signed.every((d) => d.status === 'Signed');
+    const kycValid = !!borrower && isKycValid(borrower.createdAt);
+    const accountVerification =
+      await this.coreBanking.verifyDisbursementAccount(
+        user.tenantId,
+        application.borrowerId,
+      );
+
+    return {
+      ok: true,
+      items: [
+        {
+          label: 'Approvals complete',
+          pass: approvalsComplete,
+          value: approvalsComplete
+            ? `${formatPeso(application.amount)} / ${application.tenor} months`
+            : 'No approved offer',
+        },
+        {
+          label: 'Documents signed',
+          pass: documentsSigned,
+          value: documentsSigned
+            ? 'Agreement, note signed'
+            : 'Signatures outstanding',
+        },
+        {
+          label: 'KYC valid within 12 months',
+          pass: kycValid,
+          value: kycValid
+            ? 'Within validity window'
+            : "Borrower's registration is more than 12 months old",
+        },
+        {
+          label: 'Disbursement account verified',
+          pass: accountVerification.ok,
+          value: accountVerification.ok
+            ? accountVerification.accountRef
+            : accountVerification.reason,
+        },
+      ],
+    };
   }
 
   /**

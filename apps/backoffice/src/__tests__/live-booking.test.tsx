@@ -8,6 +8,7 @@ import { renderWithToasts, setup } from "./helpers"
 
 const BOOKING_ITEM = {
   id: "app-booking-1",
+  applicantName: "Juan Dela Cruz",
   productCode: "PL",
   amount: 15_000_000,
   tenor: 24,
@@ -15,6 +16,7 @@ const BOOKING_ITEM = {
   outcome: "approve",
   grade: "A",
   assigneeId: null,
+  referralReason: "",
   slaHoursLeft: null,
 }
 
@@ -22,6 +24,16 @@ const PENDING_CHECKER_ITEM = { ...BOOKING_ITEM, id: "app-booking-2", stage: "Pen
 const OFFER_ITEM = { ...BOOKING_ITEM, id: "app-offer-1", stage: "Offer" }
 
 const EMPTY_RECONCILIATION = { bookingsSent: 0, accountsConfirmed: 0, openExceptions: 0, duplicatesDetected: 0 }
+
+const PASSING_CHECKLIST = {
+  ok: true,
+  items: [
+    { label: "Approvals complete", pass: true, value: "₱150,000.00 / 24 months" },
+    { label: "Documents signed", pass: true, value: "Agreement, note signed" },
+    { label: "KYC valid within 12 months", pass: true, value: "Within validity window" },
+    { label: "Disbursement account verified", pass: true, value: "SIM-borrower-1" },
+  ],
+}
 
 function mockFetchOnce(status: number, body: unknown) {
   vi.mocked(fetch).mockImplementationOnce(
@@ -46,12 +58,52 @@ describe("real booking queue", () => {
     expect(screen.queryByText("app-offer-1")).not.toBeInTheDocument()
   })
 
-  it("shows a Submit for booking button to ops on a Booking-stage row, and submits it", async () => {
+  it("disables Submit for booking until the row is selected and its checklist passes", async () => {
+    setup("ops", "/live-booking")
+    mockFetchOnce(200, [BOOKING_ITEM])
+    queueExtras()
+    renderWithToasts(<LiveBookingPage />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit for booking" })).toBeDisabled())
+
+    mockFetchOnce(200, PASSING_CHECKLIST)
+    await userEvent.click(screen.getByText("app-booking-1"))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit for booking" })).toBeEnabled())
+    expect(screen.getByText("Approvals complete")).toBeInTheDocument()
+    expect(screen.getByText("Disbursement account verified")).toBeInTheDocument()
+  })
+
+  it("blocks submit while any checklist item fails, with a tooltip naming the gap", async () => {
+    setup("ops", "/live-booking")
+    mockFetchOnce(200, [BOOKING_ITEM])
+    queueExtras()
+    renderWithToasts(<LiveBookingPage />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit for booking" })).toBeDisabled())
+
+    mockFetchOnce(200, {
+      ok: true,
+      items: [
+        ...PASSING_CHECKLIST.items.slice(0, 2),
+        { label: "KYC valid within 12 months", pass: false, value: "Borrower's registration is more than 12 months old" },
+        PASSING_CHECKLIST.items[3],
+      ],
+    })
+    await userEvent.click(screen.getByText("app-booking-1"))
+    await waitFor(() => expect(screen.getByText("Borrower's registration is more than 12 months old")).toBeInTheDocument())
+    const button = screen.getByRole("button", { name: "Submit for booking" })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute("title", "Complete every checklist item first")
+  })
+
+  it("shows a Submit for booking button to ops on a Booking-stage row, and submits it once its checklist passes", async () => {
     setup("ops", "/live-booking")
     mockFetchOnce(200, [BOOKING_ITEM])
     queueExtras()
     renderWithToasts(<LiveBookingPage />)
     await waitFor(() => expect(screen.getByRole("button", { name: "Submit for booking" })).toBeInTheDocument())
+
+    mockFetchOnce(200, PASSING_CHECKLIST)
+    await userEvent.click(screen.getByText("app-booking-1"))
+    await waitFor(() => expect(screen.getByRole("button", { name: "Submit for booking" })).toBeEnabled())
 
     mockFetchOnce(200, { ok: true, stage: "Pending checker" })
     mockFetchOnce(200, [PENDING_CHECKER_ITEM])

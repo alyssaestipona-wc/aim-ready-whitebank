@@ -14,7 +14,7 @@ const ROLES: SessionRole[] = ["branch", "officer", "approver", "ops", "opssup", 
 
 describe("console shell", () => {
   it.each(ROLES)("%s sees exactly the routes the access map grants", (role) => {
-    setup(role, "/queues")
+    setup(role, "/live-applications")
     renderWithToasts(<ConsoleShell>content</ConsoleShell>)
     const sidebar = screen.getByRole("complementary", { name: "Main navigation" })
     const labels = within(sidebar).getAllByRole("link").map((a) => a.textContent?.replace(/\d+$|View$/, "").trim())
@@ -22,7 +22,7 @@ describe("console shell", () => {
   })
 
   it("has no header search bar and no Guided demo control", () => {
-    setup("officer", "/queues")
+    setup("officer", "/live-applications")
     renderWithToasts(<ConsoleShell>content</ConsoleShell>)
     expect(screen.queryByRole("searchbox")).not.toBeInTheDocument()
     expect(screen.queryByText(/Guided demo/)).not.toBeInTheDocument()
@@ -30,14 +30,14 @@ describe("console shell", () => {
   })
 
   it("links to the admin console and the borrower web app", () => {
-    setup("officer", "/queues")
+    setup("officer", "/live-applications")
     renderWithToasts(<ConsoleShell>content</ConsoleShell>)
     expect(screen.getByRole("link", { name: "Admin console" })).toHaveAttribute("href", "http://localhost:3003")
     expect(screen.getByRole("link", { name: "Borrower web app" })).toHaveAttribute("href", "http://localhost:3002")
   })
 
   it("signs out from the sidebar button and clears the cookie", async () => {
-    setup("officer", "/queues")
+    setup("officer", "/live-applications")
     renderWithToasts(<ConsoleShell>content</ConsoleShell>)
     await userEvent.click(within(screen.getByRole("complementary")).getByRole("button", { name: "Sign out" }))
     expect(getSessionRole()).toBeNull()
@@ -52,7 +52,7 @@ describe("console shell", () => {
   })
 
   it("resets demo data with confirmation and keeps the user signed in", async () => {
-    setup("officer", "/queues")
+    setup("officer", "/live-applications")
     act(() => {
       update((s) => {
         s.apps = s.apps.slice(0, 3)
@@ -64,7 +64,7 @@ describe("console shell", () => {
     await userEvent.click(screen.getByRole("button", { name: "Reset" }))
     expect(getState().apps.length).toBeGreaterThan(100)
     expect(getSessionRole()).toBe("officer")
-    expect(nav.router.push).toHaveBeenCalledWith("/queues")
+    expect(nav.router.push).toHaveBeenCalledWith("/live-applications")
   })
 
   it("hides AI models from the sidebar when the flag is off", () => {

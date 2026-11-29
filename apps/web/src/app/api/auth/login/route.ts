@@ -34,7 +34,7 @@ export async function POST(request: NextRequest) {
   if (!result.ok) {
     return NextResponse.json({ ok: false, error: result.error })
   }
-  // Borrowers get a session in one step (no code-required branch): api-auth spec.
+  // Every scope gets a session in one step now: api-auth spec.
   if (result.kind !== "session") {
     return NextResponse.json({ ok: false, error: "We can't sign you in right now. Try again shortly." })
   }

@@ -10,17 +10,12 @@ import {
 } from '@nestjs/common';
 import { Throttle, ThrottlerGuard } from '@nestjs/throttler';
 
-import type {
-  LoginResponse,
-  RegisterResponse,
-  VerifyCodeResponse,
-} from '@aim-ready/contracts';
+import type { LoginResponse, RegisterResponse } from '@aim-ready/contracts';
 
 import { AuthService } from './auth.service';
 import { TokenService } from './token.service';
 import { LoginDto } from './dto/login.dto';
 import { RegisterDto } from './dto/register.dto';
-import { VerifyCodeDto } from './dto/verify-code.dto';
 import { VerifySessionDto } from './dto/verify-session.dto';
 import { Public } from './decorators/public.decorator';
 import { Roles } from './decorators/roles.decorator';
@@ -45,17 +40,8 @@ export class AuthController {
     return this.authService.login(dto);
   }
 
-  @Public()
-  @UseGuards(ThrottlerGuard)
-  @Throttle({ default: { limit: 10, ttl: 60_000 } })
-  @Post('verify-code')
-  @HttpCode(200)
-  verifyCode(@Body() dto: VerifyCodeDto): VerifyCodeResponse {
-    return this.authService.verifyCode(dto);
-  }
-
-  // Account-creation endpoint, throttled the same as login/verify-code per
-  // AGENTS.md's credential-guessing-endpoint convention.
+  // Account-creation endpoint, throttled the same as login per AGENTS.md's
+  // credential-guessing-endpoint convention.
   @Public()
   @UseGuards(ThrottlerGuard)
   @Throttle({ default: { limit: 10, ttl: 60_000 } })

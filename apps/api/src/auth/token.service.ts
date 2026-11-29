@@ -1,15 +1,9 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 
 import { Injectable } from '@nestjs/common';
-import {
-  pendingTokenPayloadSchema,
-  sessionTokenPayloadSchema,
-} from '@aim-ready/contracts';
+import { sessionTokenPayloadSchema } from '@aim-ready/contracts';
 
-import type {
-  PendingTokenPayload,
-  SessionTokenPayload,
-} from '@aim-ready/contracts';
+import type { SessionTokenPayload } from '@aim-ready/contracts';
 
 /**
  * A minimal HS256 JWT (compact JWS serialization): standard primitives
@@ -23,7 +17,6 @@ import type {
  */
 
 const SESSION_TTL_SECONDS = 4 * 60 * 60; // 4 hours
-const PENDING_TTL_SECONDS = 5 * 60; // 5 minutes, for the staff/admin code step
 
 function secret(): string {
   return process.env.AUTH_JWT_SECRET ?? 'dev-only-insecure-secret-change-me';
@@ -61,13 +54,10 @@ function decode(token: string): Record<string, unknown> | null {
   }
 }
 
-function verifyAndCheckExpiry(
-  token: string,
-  expectedTyp: 'session' | 'pending',
-): Record<string, unknown> | null {
+function verifyAndCheckExpiry(token: string): Record<string, unknown> | null {
   const payload = decode(token);
   if (!payload) return null;
-  if (payload['typ'] !== expectedTyp) return null;
+  if (payload['typ'] !== 'session') return null;
   const exp = payload['exp'];
   if (typeof exp !== 'number' || Math.floor(Date.now() / 1000) >= exp)
     return null;
@@ -86,29 +76,11 @@ export class TokenService {
     });
   }
 
-  signPending(claims: Omit<PendingTokenPayload, 'iat' | 'exp'>): string {
-    const iat = Math.floor(Date.now() / 1000);
-    return encode({
-      ...claims,
-      typ: 'pending',
-      iat,
-      exp: iat + PENDING_TTL_SECONDS,
-    });
-  }
-
   /** Returns the session payload, or null for a missing, tampered, expired, or wrong-type token. */
   verifySession(token: string): SessionTokenPayload | null {
-    const payload = verifyAndCheckExpiry(token, 'session');
+    const payload = verifyAndCheckExpiry(token);
     if (!payload) return null;
     const parsed = sessionTokenPayloadSchema.safeParse(payload);
-    return parsed.success ? parsed.data : null;
-  }
-
-  /** Returns the pending-attempt payload, or null for a missing, tampered, expired, or wrong-type token. */
-  verifyPending(token: string): PendingTokenPayload | null {
-    const payload = verifyAndCheckExpiry(token, 'pending');
-    if (!payload) return null;
-    const parsed = pendingTokenPayloadSchema.safeParse(payload);
     return parsed.success ? parsed.data : null;
   }
 }

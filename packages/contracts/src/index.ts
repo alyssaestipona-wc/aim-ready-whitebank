@@ -36,20 +36,6 @@ export const sessionTokenPayloadSchema = z.object({
 })
 export type SessionTokenPayload = z.infer<typeof sessionTokenPayloadSchema>
 
-/**
- * Decoded shape of the short-lived token binding a staff/admin login to its
- * pending code step. Carries only an opaque `pendingId` - never the
- * verification code itself, which lives server-side only (see
- * apps/api/src/auth/pending-login.store.ts) - so a token holder can never
- * recover the code by decoding this payload.
- */
-export const pendingTokenPayloadSchema = z.object({
-  pendingId: z.string().min(1),
-  iat: z.number(),
-  exp: z.number(),
-})
-export type PendingTokenPayload = z.infer<typeof pendingTokenPayloadSchema>
-
 export const loginRequestSchema = z.object({
   email: z.string().email(),
   password: z.string().min(1),
@@ -57,7 +43,7 @@ export const loginRequestSchema = z.object({
 })
 export type LoginRequest = z.infer<typeof loginRequestSchema>
 
-/** A borrower logs in with one step and gets a session immediately. */
+/** Every scope (borrower, staff, admin) logs in with one step and gets a session immediately. */
 export const loginSessionResultSchema = z.object({
   ok: z.literal(true),
   kind: z.literal("session"),
@@ -67,39 +53,14 @@ export const loginSessionResultSchema = z.object({
 })
 export type LoginSessionResult = z.infer<typeof loginSessionResultSchema>
 
-/**
- * A staff or admin login with correct credentials doesn't get a session yet
- * - it gets a pending token binding this specific attempt to the six-digit
- * code step. `devCode` is a non-production-only convenience (the real
- * service never sends it over SMS/email in this phase, see proposal.md's
- * non-goals): present outside `NODE_ENV=production`, absent in it. No
- * frontend reads this field; it exists for manual/dev testing only.
- */
-export const loginCodeRequiredResultSchema = z.object({
-  ok: z.literal(true),
-  kind: z.literal("code-required"),
-  pendingToken: z.string().min(1),
-  devCode: z.string().length(6).optional(),
-})
-export type LoginCodeRequiredResult = z.infer<typeof loginCodeRequiredResultSchema>
-
 export const loginErrorResultSchema = z.object({
   ok: z.literal(false),
   error: z.string().min(1),
 })
 export type LoginErrorResult = z.infer<typeof loginErrorResultSchema>
 
-export const loginResponseSchema = z.union([loginSessionResultSchema, loginCodeRequiredResultSchema, loginErrorResultSchema])
-export type LoginResponse = LoginSessionResult | LoginCodeRequiredResult | LoginErrorResult
-
-export const verifyCodeRequestSchema = z.object({
-  pendingToken: z.string().min(1),
-  code: z.string().min(1),
-})
-export type VerifyCodeRequest = z.infer<typeof verifyCodeRequestSchema>
-
-export const verifyCodeResponseSchema = z.discriminatedUnion("ok", [loginSessionResultSchema, loginErrorResultSchema])
-export type VerifyCodeResponse = LoginSessionResult | LoginErrorResult
+export const loginResponseSchema = z.discriminatedUnion("ok", [loginSessionResultSchema, loginErrorResultSchema])
+export type LoginResponse = LoginSessionResult | LoginErrorResult
 
 /** Self-service borrower registration; age is the only self-reported decisioning input (see `simulateNewBorrowerProfile` in `@aim-ready/core` for the rest). */
 export const registerRequestSchema = z.object({

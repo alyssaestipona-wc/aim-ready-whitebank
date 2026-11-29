@@ -9,11 +9,10 @@ import { Injectable } from '@nestjs/common';
  * real file bytes, not just metadata (closes the whole-app bug scan's "no
  * real file storage exists anywhere" finding).
  *
- * Single-instance deployment, same rationale as `PendingLoginStore`'s
- * in-memory store: a real multi-instance deployment would swap this
- * service for an S3-compatible client behind the same `save()`/`read()`
- * interface - nothing else in the codebase needs to change when that
- * happens (see ADR-0012).
+ * Single-instance deployment: a real multi-instance deployment would swap
+ * this service for an S3-compatible client behind the same
+ * `save()`/`read()` interface - nothing else in the codebase needs to
+ * change when that happens (see ADR-0012).
  *
  * `storageKey` is always a `crypto.randomUUID()` this service generated
  * itself on `save()` - callers never construct one from user input, so

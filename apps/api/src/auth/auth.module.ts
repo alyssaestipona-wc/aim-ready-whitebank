@@ -9,14 +9,13 @@ import { AuditLogModule } from '../audit-log/audit-log.module';
 import { AuthController } from './auth.controller';
 import { AuthService } from './auth.service';
 import { TokenService } from './token.service';
-import { PendingLoginStore } from './pending-login.store';
 import { SessionRoleGuard } from './guards/session-role.guard';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([UserEntity, BorrowerProfileEntity]),
-    // Config only; `ThrottlerGuard` is applied per-route (login, verify-code
-    // in auth.controller.ts), not globally - every other route is unaffected.
+    // Config only; `ThrottlerGuard` is applied per-route (login in
+    // auth.controller.ts), not globally - every other route is unaffected.
     ThrottlerModule.forRoot([{ ttl: 60_000, limit: 10 }]),
     AuditLogModule,
   ],
@@ -24,7 +23,6 @@ import { SessionRoleGuard } from './guards/session-role.guard';
   providers: [
     AuthService,
     TokenService,
-    PendingLoginStore,
     { provide: APP_GUARD, useClass: SessionRoleGuard },
   ],
   exports: [TokenService],

@@ -448,8 +448,13 @@ const KYC_VALIDITY_MONTHS = 12;
  * BKG-1's pre-booking KYC-validity checklist condition: a borrower's
  * registration (the one real moment eKYC conceptually happens today - no
  * real re-verification flow exists) must be within the last 12 months.
- * `setMonth` correctly handles variable month lengths, unlike a fixed
- * days-per-month approximation.
+ * `setMonth` avoids a fixed days-per-month approximation, but can still
+ * roll a day-31 (or Feb-29) registration into the following month on the
+ * rare "now" it lands on a shorter month - widening the valid window by
+ * up to a day in that case, never narrowing it. Accepted as negligible
+ * given this is already a documented approximation (registration time
+ * standing in for a real KYC-verification event), not a precision
+ * guarantee.
  */
 function isKycValid(registeredAt: Date): boolean {
   const cutoff = new Date();

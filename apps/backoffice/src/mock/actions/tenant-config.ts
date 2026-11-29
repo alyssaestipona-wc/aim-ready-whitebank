@@ -1,6 +1,8 @@
 import {
   approvalAuthorityResponseSchema,
+  decisioningStatusResponseSchema,
   type ApprovalAuthorityResponse,
+  type DecisioningStatusResponse,
 } from "@aim-ready/contracts"
 
 /*
@@ -15,7 +17,7 @@ import {
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
-const UNAVAILABLE_ERROR = "We can't load the delegated-authority limit right now. Try again shortly."
+const UNAVAILABLE_ERROR = "We can't load this right now. Try again shortly."
 const SESSION_ERROR = "Your session has ended. Sign in again."
 
 export async function getApprovalAuthority(): Promise<Result<ApprovalAuthorityResponse>> {
@@ -35,6 +37,32 @@ export async function getApprovalAuthority(): Promise<Result<ApprovalAuthorityRe
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = approvalAuthorityResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+/**
+ * Reads the real kill-switch/bureau-down state from apps/api (DEC-7's
+ * Decisioning dashboard) - whether every new application is currently
+ * being forced to manual review, and why.
+ */
+export async function getDecisioningStatus(): Promise<Result<DecisioningStatusResponse>> {
+  let res: Response
+  try {
+    res = await fetch("/api/proxy/tenant-config/decisioning-status")
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  if (res.status === 401) return { ok: false, error: SESSION_ERROR }
+  if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+
+  let body: unknown
+  try {
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = decisioningStatusResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

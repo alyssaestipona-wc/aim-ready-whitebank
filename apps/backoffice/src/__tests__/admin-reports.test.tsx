@@ -1,6 +1,6 @@
-import { screen, within } from "@testing-library/react"
+import { screen, waitFor, within } from "@testing-library/react"
 import userEvent from "@testing-library/user-event"
-import { describe, expect, it } from "vitest"
+import { describe, expect, it, vi } from "vitest"
 
 import FunnelPage from "@/app/(console)/reports/funnel/page"
 import DecisioningDashboard from "@/app/(console)/reports/decisioning/page"
@@ -12,6 +12,12 @@ import { getState } from "@/mock"
 import { renderWithToasts, setup } from "./helpers"
 
 const REPORT_ROLES: SessionRole[] = ["officer", "approver", "risk", "compliance"]
+
+function mockFetchOnce(status: number, body: unknown) {
+  vi.mocked(fetch).mockImplementationOnce(
+    async () => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } }),
+  )
+}
 
 function barsAreAccent(container: HTMLElement) {
   const bars = container.querySelectorAll("[data-slot=bar]")
@@ -80,5 +86,47 @@ describe("reports", () => {
     renderWithToasts(<RegulatoryPage />)
     expect(within(screen.getByRole("table")).getAllByRole("row")).toHaveLength(11)
     expect(screen.getByText(/Showing 1–10 of/)).toBeInTheDocument()
+  })
+
+  it("decisioning dashboard shows the real kill-switch banner and status, not the simulated one", async () => {
+    setup("risk", "/reports/decisioning")
+    mockFetchOnce(200, { killSwitch: true, bureauDown: false })
+    renderWithToasts(<DecisioningDashboard />)
+    await waitFor(() => expect(screen.getByText("Kill switch is on.")).toBeInTheDocument())
+    expect(screen.getAllByText("Kill switch on").length).toBeGreaterThan(0)
+  })
+
+  it("decisioning dashboard shows the real bureau-down banner distinctly from the kill switch", async () => {
+    setup("risk", "/reports/decisioning")
+    mockFetchOnce(200, { killSwitch: false, bureauDown: true })
+    renderWithToasts(<DecisioningDashboard />)
+    await waitFor(() => expect(screen.getByText("Credit bureau unavailable.")).toBeInTheDocument())
+    expect(screen.getAllByText("Bureau down: manual").length).toBeGreaterThan(0)
+  })
+
+  it("decisioning dashboard shows no warning banner when the real state is clear", async () => {
+    setup("risk", "/reports/decisioning")
+    mockFetchOnce(200, { killSwitch: false, bureauDown: false })
+    renderWithToasts(<DecisioningDashboard />)
+    await waitFor(() => expect(screen.getAllByText("Live").length).toBeGreaterThan(0))
+    expect(screen.queryByText("Kill switch is on.")).not.toBeInTheDocument()
+    expect(screen.queryByText("Credit bureau unavailable.")).not.toBeInTheDocument()
+  })
+
+  it("decisioning dashboard requests the real decisioning-status endpoint", async () => {
+    setup("risk", "/reports/decisioning")
+    mockFetchOnce(200, { killSwitch: false, bureauDown: false })
+    renderWithToasts(<DecisioningDashboard />)
+    await waitFor(() => expect(screen.getAllByText("Live").length).toBeGreaterThan(0))
+    const [url] = vi.mocked(fetch).mock.calls[0] as [string]
+    expect(url).toContain("/tenant-config/decisioning-status")
+  })
+
+  it("decisioning dashboard degrades quietly (no crash, no banner) when the real endpoint fails", async () => {
+    setup("risk", "/reports/decisioning")
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("network down"))
+    renderWithToasts(<DecisioningDashboard />)
+    expect(screen.getByRole("heading", { name: "Decisioning dashboard" })).toBeInTheDocument()
+    expect(screen.queryByText("Kill switch is on.")).not.toBeInTheDocument()
   })
 })

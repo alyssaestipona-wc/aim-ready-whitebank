@@ -67,7 +67,7 @@ describe("admin sign-in", () => {
     expect(getSessionRole()).toBeNull()
   })
 
-  it("lands on Products and the sign-in is audited", async () => {
+  it("lands on Products and the sign-in is audited, with no real session token ever reaching this tab's own document.cookie", async () => {
     setup(null, "/sign-in")
     render(<SignInPage />)
     await credentials(USERS.admin.email, "kalinaw2026")
@@ -76,6 +76,11 @@ describe("admin sign-in", () => {
     expect(getSessionRole()).toBe("admin")
     expect(nav.hard).toHaveBeenCalledWith("/config/products")
     expect(getState().audit[0]).toMatchObject({ who: USERS.admin.name, what: "Signed in (SSO + MFA)" })
+    // The real bearer session token is set server-side as an HttpOnly cookie
+    // by api/auth/verify-code (see api-auth-routes.test.ts) - this client
+    // code only ever sees {ok, role}, so document.cookie here should carry
+    // nothing resembling a signed JWT (no `.`-delimited three-part token).
+    expect(document.cookie).not.toMatch(/wbl_admin_session=[^;]*\.[^;]*\./)
   })
 
   it("shows a distinct error, not the generic one, when the identity service is unreachable at the password step", async () => {

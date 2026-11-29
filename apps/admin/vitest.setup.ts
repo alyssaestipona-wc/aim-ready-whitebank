@@ -22,15 +22,17 @@ vi.stubGlobal(
       if (e !== USERS.admin.email || password !== DEMO_PASSWORD) return json({ ok: false, error: "Email or password is incorrect." })
       return json({ ok: true, kind: "code-required", pendingToken: JSON.stringify({ role: "admin" }), devCode: "000000" })
     }
+    // Stands in only for this app's own same-origin api/auth/verify-code
+    // route (what the client actually calls) - its trimmed {ok, role}
+    // response shape, not apps/api's raw shape (which also carries
+    // kind/token). The route's own dedicated tests (api-auth-routes.test.ts)
+    // cover the real HttpOnly-cookie-setting behavior against apps/api's
+    // actual response shape.
     if (String(url).endsWith("/auth/verify-code")) {
       const { pendingToken, code } = JSON.parse(String(init?.body ?? "{}")) as { pendingToken?: string; code?: string }
       const pending = JSON.parse(pendingToken ?? "{}") as { role?: string }
       if (pending.role !== "admin" || !/^\d{6}$/.test(String(code ?? "").trim())) return json({ ok: false, error: "That code is incorrect. Try again." })
-      const base64url = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")
-      const iat = Math.floor(Date.now() / 1000)
-      const header = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }))
-      const body = base64url(JSON.stringify({ sub: "admin", tenantId: "kalinaw", appScope: "admin", role: "admin", email: USERS.admin.email, typ: "session", iat, exp: iat + 4 * 60 * 60 }))
-      return json({ ok: true, kind: "session", token: `${header}.${body}.test-only-unsigned`, role: "admin", email: USERS.admin.email })
+      return json({ ok: true, role: "admin" })
     }
     throw new Error(`unmocked fetch: ${String(url)}`)
   })

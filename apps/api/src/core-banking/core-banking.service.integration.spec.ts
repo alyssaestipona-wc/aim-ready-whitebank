@@ -232,4 +232,11 @@ describe('CoreBankingService (integration)', () => {
     });
     expect(typeof transactions[0]?.at).toBe('string');
   });
+
+  describe('adapter conformance (IH-5)', () => {
+    it("declares a valid AdapterMode and currently reads 'simulated'", () => {
+      expect(['simulated', 'sandbox', 'live']).toContain(service.mode);
+      expect(service.mode).toBe('simulated');
+    });
+  });
 });

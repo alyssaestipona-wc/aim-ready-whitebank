@@ -193,6 +193,25 @@ export type CleanMakerCheckerPair = {
   decidedAt: string;
 };
 
+/** BKG-4's exceptions queue: a `Booking`-stage application currently carrying a recorded core-banking failure. */
+export type BookingExceptionItem = {
+  applicationId: string;
+  productCode: string;
+  amount: number;
+  tenor: number;
+  idempotencyKey: string;
+  failureReason: string;
+  attempts: number;
+};
+
+/** BKG-4's reconciliation view: live-computed counts, never cached. */
+export type BookingReconciliationView = {
+  bookingsSent: number;
+  accountsConfirmed: number;
+  openExceptions: number;
+  duplicatesDetected: number;
+};
+
 /**
  * WF-11's own "Segregation of duties screen": every blocked self-approval
  * attempt (read from the audit log's `self_approval_blocked` entries - see
@@ -1467,6 +1486,82 @@ export class ApplicationsService {
   }
 
   /**
+   * BKG-4's exceptions queue: every `Booking`-stage application currently
+   * carrying a recorded core-banking failure (reverted there by
+   * `checkBooking()`). Resolved applications (since re-checked and
+   * disbursed, or never failed) never appear here - reading `lastFailureReason`
+   * straight off the stored `booking` state, nothing separately tracked.
+   */
+  async bookingExceptions(tenantId: string): Promise<BookingExceptionItem[]> {
+    let rows: ApplicationEntity[];
+    try {
+      rows = await this.applications.find({
+        where: { tenantId, stage: 'Booking' },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Booking exceptions read failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    return rows
+      .filter((a) => a.booking?.lastFailureReason)
+      .map((a) => ({
+        applicationId: a.id,
+        productCode: a.productCode,
+        amount: a.amount,
+        tenor: a.tenor,
+        idempotencyKey: a.booking!.idempotencyKey,
+        failureReason: a.booking!.lastFailureReason!,
+        attempts: a.booking!.attempts ?? 0,
+      }));
+  }
+
+  /**
+   * BKG-4's reconciliation view - every count computed live from stored
+   * state, never cached or hardcoded. "Duplicates detected" is delegated to
+   * `CoreBankingService`, which owns the account records that count asserts
+   * an invariant over.
+   */
+  async bookingReconciliation(
+    tenantId: string,
+  ): Promise<BookingReconciliationView> {
+    let bookingsSent: number;
+    let accountsConfirmed: number;
+    let openExceptions: number;
+    try {
+      bookingsSent = await this.applications
+        .createQueryBuilder('a')
+        .where('a.tenant_id = :tenantId', { tenantId })
+        .andWhere('a.booking IS NOT NULL')
+        .getCount();
+      accountsConfirmed = await this.applications.count({
+        where: { tenantId, stage: 'Disbursed' },
+      });
+      openExceptions = await this.applications
+        .createQueryBuilder('a')
+        .where('a.tenant_id = :tenantId', { tenantId })
+        .andWhere("a.stage = 'Booking'")
+        .andWhere("a.booking->>'lastFailureReason' IS NOT NULL")
+        .getCount();
+    } catch (err) {
+      this.logger.error(
+        'Booking reconciliation read failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    const duplicatesDetected = await this.coreBanking.duplicateCount(tenantId);
+    return {
+      bookingsSent,
+      accountsConfirmed,
+      openExceptions,
+      duplicatesDetected,
+    };
+  }
+
+  /**
    * CMP-2's "every consent in one place" - tenant-wide, compliance-only,
    * newest-first. Stitched in-memory from already-persisted rows (same
    * style as `segregationOfDuties()` above), not a query-builder join: no
@@ -2710,6 +2805,7 @@ export class ApplicationsService {
       submittedBy: user.sub,
       submittedAt: new Date().toISOString(),
       lastFailureReason: null,
+      attempts: application.booking?.attempts ?? 0,
     };
     const result = await this.applications
       .createQueryBuilder()
@@ -2818,6 +2914,7 @@ export class ApplicationsService {
       const booking: BookingState = {
         ...application.booking,
         lastFailureReason: created.reason,
+        attempts: (application.booking.attempts ?? 0) + 1,
       };
       await this.applications
         .createQueryBuilder()

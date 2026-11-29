@@ -636,7 +636,7 @@ The console SHALL offer a real (non-simulated) consent records screen, reading f
 - **THEN** the screen shows only records captured on that channel
 
 ### Requirement: Real booking queue screen for loan operations
-The console SHALL offer a real (non-simulated) booking queue screen, reading from `apps/api`, reachable only by `ops` and `opssup` roles. It SHALL list real `Booking` and `Pending checker` stage applications, let an `ops` user submit a ready application for booking, and let an `opssup` user check a submitted one.
+The console SHALL offer a real (non-simulated) booking queue screen, reading from `apps/api`, reachable only by `ops` and `opssup` roles. It SHALL list real `Booking` and `Pending checker` stage applications, let an `ops` user submit a ready application for booking, and let an `opssup` user check a submitted one. It SHALL also offer an exceptions section listing `Booking`-stage applications with a recorded failure (product, amount, tenor, failure reason, idempotency key, attempt count) with a retry action that resubmits using the application's existing idempotency key, and a reconciliation section showing bookings sent, accounts confirmed, open exceptions, and duplicates detected, computed fresh on load.
 
 #### Scenario: Ops submits a booking from the queue screen
 - **GIVEN** a signed-in `ops` user viewing a `Booking`-stage application with documents fully signed
@@ -657,6 +657,21 @@ The console SHALL offer a real (non-simulated) booking queue screen, reading fro
 - **GIVEN** an `opssup` user checking a `Pending checker` application while core banking is configured to simulate a failure
 - **WHEN** they check it
 - **THEN** the screen shows the failure reason and the application reverts to `Booking`
+
+#### Scenario: A failed booking appears in the exceptions section with a retry action
+- **GIVEN** an application reverted to `Booking` after a simulated core-banking failure
+- **WHEN** an `ops` user views the booking queue screen
+- **THEN** the exceptions section shows it with its failure reason, idempotency key, and attempt count, and offers a retry action
+
+#### Scenario: Retrying a failed booking reuses its idempotency key
+- **GIVEN** an exception with idempotency key `K`
+- **WHEN** an `ops` user retries it from the exceptions section
+- **THEN** the resubmission is sent with the same key `K`, not a newly generated one
+
+#### Scenario: Reconciliation section shows real, live-computed counts
+- **GIVEN** a staff user viewing the booking queue screen
+- **WHEN** the reconciliation section loads
+- **THEN** it shows bookings sent, accounts confirmed, open exceptions, and duplicates detected, freshly computed from `apps/api`, not a cached or hardcoded value
 
 ### Requirement: Real application detail shows bureau/relationship data and a masked, revealable government ID
 The real application detail screen SHALL show the borrower's bureau score, trade lines, utilisation, delinquencies, deposit balance, monthly inflows, and existing-loans count, alongside the government ID masked by default. A "Reveal" action SHALL show the real, unmasked ID for the remainder of that page view.

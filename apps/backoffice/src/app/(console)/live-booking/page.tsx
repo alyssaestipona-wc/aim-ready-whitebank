@@ -2,11 +2,12 @@
 
 import { Button, Card, ListView, PageHeader, useToast, type ListColumn } from "@aim-ready/ui"
 import { formatPeso } from "@aim-ready/core"
-import type { StaffApplicationListItem } from "@aim-ready/contracts"
+import type { BookingExceptionItem, BookingReconciliationResponse, StaffApplicationListItem } from "@aim-ready/contracts"
 import * as React from "react"
 
+import { KeyValues, Section } from "@/components/bits"
 import { useSessionRole } from "@/mock"
-import { checkBooking, listApplications, submitBooking } from "@/mock/actions/applications"
+import { checkBooking, getBookingReconciliation, listApplications, listBookingExceptions, submitBooking } from "@/mock/actions/applications"
 
 /**
  * Real maker-checker booking queue (BKG-2), reading from apps/api -
@@ -14,6 +15,10 @@ import { checkBooking, listApplications, submitBooking } from "@/mock/actions/ap
  * ready `Booking`-stage application; a different `opssup` user checks a
  * submitted `Pending checker` one. Same-actor checks are refused
  * server-side; this screen just surfaces that refusal via toast.
+ *
+ * The Exceptions and Reconciliation sections below close BKG-4's remaining
+ * AC (the simulated `/exceptions` screen still exists for the separate
+ * simulated walkthrough and is untouched by this).
  */
 export default function LiveBookingPage() {
   const role = useSessionRole()
@@ -21,7 +26,14 @@ export default function LiveBookingPage() {
   const [items, setItems] = React.useState<StaffApplicationListItem[] | null>(null)
   const [error, setError] = React.useState<string | null>(null)
   const [busy, setBusy] = React.useState<string | null>(null)
+  const [exceptions, setExceptions] = React.useState<BookingExceptionItem[] | null>(null)
+  const [reconciliation, setReconciliation] = React.useState<BookingReconciliationResponse | null>(null)
   const requestIdRef = React.useRef(0)
+  const extrasRequestIdRef = React.useRef(0)
+
+  const canSubmit = role === "ops"
+  const canCheck = role === "opssup"
+  const canSeeExtras = canSubmit || canCheck
 
   const applyListResult = React.useCallback(
     (requestId: number, res: Awaited<ReturnType<typeof listApplications>>) => {
@@ -41,10 +53,24 @@ export default function LiveBookingPage() {
     listApplications({}).then((res) => applyListResult(requestId, res))
   }, [applyListResult])
 
+  const loadExtras = React.useCallback(async () => {
+    if (!canSeeExtras) return
+    const requestId = ++extrasRequestIdRef.current
+    const [exceptionsRes, reconciliationRes] = await Promise.all([listBookingExceptions(), getBookingReconciliation()])
+    if (requestId !== extrasRequestIdRef.current) return
+    setExceptions(exceptionsRes.ok ? exceptionsRes.data : [])
+    setReconciliation(reconciliationRes.ok ? reconciliationRes.data : null)
+  }, [canSeeExtras])
+
+  React.useEffect(() => {
+    void loadExtras()
+  }, [loadExtras])
+
   async function load() {
     const requestId = ++requestIdRef.current
     const res = await listApplications({})
     applyListResult(requestId, res)
+    await loadExtras()
   }
 
   async function doSubmit(id: string) {
@@ -71,8 +97,17 @@ export default function LiveBookingPage() {
     await load()
   }
 
-  const canSubmit = role === "ops"
-  const canCheck = role === "opssup"
+  async function doRetry(exception: BookingExceptionItem) {
+    setBusy(exception.applicationId)
+    const res = await submitBooking(exception.applicationId, { idempotencyKey: exception.idempotencyKey })
+    setBusy(null)
+    if (!res.ok) {
+      toast(res.error, "bad")
+      return
+    }
+    toast("Resubmitted for booking")
+    await load()
+  }
 
   const columns: ListColumn<StaffApplicationListItem>[] = [
     { header: "ID", cell: (a) => <small>{a.id}</small> },
@@ -109,6 +144,32 @@ export default function LiveBookingPage() {
     },
   ]
 
+  const exceptionColumns: ListColumn<BookingExceptionItem>[] = [
+    { header: "ID", cell: (e) => <small>{e.applicationId}</small> },
+    { header: "Product", cell: (e) => e.productCode },
+    { header: "Amount", cell: (e) => formatPeso(e.amount) },
+    { header: "Error", cell: (e) => <small>{e.failureReason}</small> },
+    { header: "Idempotency key", cell: (e) => <span className="mono">{e.idempotencyKey}</span> },
+    { header: "Attempts", cell: (e) => e.attempts },
+    {
+      header: "",
+      cell: (e: BookingExceptionItem) =>
+        canSubmit ? (
+          <Button
+            size="sm"
+            variant="primary"
+            disabled={busy === e.applicationId}
+            onClick={(ev) => {
+              ev.stopPropagation()
+              void doRetry(e)
+            }}
+          >
+            Retry booking
+          </Button>
+        ) : null,
+    },
+  ]
+
   return (
     <>
       <PageHeader
@@ -133,6 +194,39 @@ export default function LiveBookingPage() {
           />
         )}
       </Card>
+      {canSeeExtras && (
+        <>
+          <Card className="mt-3.5">
+            {exceptions === null ? (
+              <p>Loading…</p>
+            ) : (
+              <ListView
+                label="Booking exceptions"
+                items={exceptions}
+                searchPlaceholder="Search application ID"
+                searchText={(e) => `${e.applicationId} ${e.idempotencyKey}`}
+                columns={exceptionColumns}
+                rowKey={(e) => e.applicationId}
+                emptyMessage="No exceptions. Every booking reconciled with core."
+              />
+            )}
+          </Card>
+          <Section title="Reconciliation · live" className="mt-3.5">
+            {reconciliation ? (
+              <KeyValues
+                items={[
+                  ["Bookings sent to core", String(reconciliation.bookingsSent)],
+                  ["Accounts confirmed by core", String(reconciliation.accountsConfirmed)],
+                  ["Open exceptions", String(reconciliation.openExceptions)],
+                  ["Duplicates detected", String(reconciliation.duplicatesDetected)],
+                ]}
+              />
+            ) : (
+              <p>Loading…</p>
+            )}
+          </Section>
+        </>
+      )}
     </>
   )
 }

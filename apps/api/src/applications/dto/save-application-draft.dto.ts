@@ -2,6 +2,7 @@ import {
   IsBoolean,
   IsInt,
   IsOptional,
+  IsPositive,
   IsString,
   Min,
   MinLength,
@@ -16,14 +17,17 @@ import {
 export class SaveApplicationDraftDto {
   @IsOptional()
   @IsInt()
+  @IsPositive()
   amount?: number;
 
   @IsOptional()
   @IsInt()
+  @IsPositive()
   tenor?: number;
 
   @IsOptional()
   @IsInt()
+  @IsPositive()
   income?: number;
 
   @IsOptional()

@@ -90,27 +90,39 @@ function ApplyForm({ borrower }: { borrower: Borrower }) {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  // Autosave: fires immediately on each change, only once the initial
-  // draft load above has settled, and never once a real submission is
-  // underway or has succeeded (a submitted application already clears its
-  // own draft server-side - nothing left here to overwrite it with). No
-  // wall-clock debounce here deliberately - real-loan-calculator's own
-  // apply-form change hit a race between a `setTimeout` debounce and this
-  // test file's `mockRejectedValueOnce` queue under real timers; an
-  // immediate, promise-ordered call avoids that same class of flakiness.
+  // Autosave: only once the initial draft load above has settled, and never
+  // once a real submission is underway or has succeeded (a submitted
+  // application already clears its own draft server-side - nothing left
+  // here to overwrite it with). No wall-clock debounce here deliberately -
+  // real-loan-calculator's own apply-form change hit a race between a
+  // `setTimeout` debounce and this test file's `mockRejectedValueOnce` queue
+  // under real timers; an immediate, promise-ordered call avoids that same
+  // class of flakiness. The three money fields (amount/income/obligations)
+  // are bound to a free-text input that fires on every keystroke, so they
+  // flush on blur instead (see `flushDraftOnBlur` below) rather than
+  // re-saving on every digit typed; everything else here (select/checkbox
+  // changes) fires once per actual change already.
+  const saveDraftNow = React.useCallback(() => {
+    const cur = form.getValues()
+    void saveDraft(cur.product, {
+      amount: cur.amount === null ? undefined : toCentavos(cur.amount),
+      tenor: cur.tenor,
+      income: cur.income === null ? undefined : toCentavos(cur.income),
+      obligations: cur.obligations === null ? undefined : toCentavos(cur.obligations),
+      purpose: cur.purpose || undefined,
+      consentCredit: cur.consentCredit,
+      consentData: cur.consentData,
+      consentTerms: cur.consentTerms,
+    })
+  }, [form])
   React.useEffect(() => {
     if (!draftLoaded || running || resultId) return
-    void saveDraft(v.product, {
-      amount: v.amount === null ? undefined : toCentavos(v.amount),
-      tenor: v.tenor,
-      income: v.income === null ? undefined : toCentavos(v.income),
-      obligations: v.obligations === null ? undefined : toCentavos(v.obligations),
-      purpose: v.purpose || undefined,
-      consentCredit: v.consentCredit,
-      consentData: v.consentData,
-      consentTerms: v.consentTerms,
-    })
-  }, [draftLoaded, running, resultId, v.product, v.amount, v.tenor, v.income, v.obligations, v.purpose, v.consentCredit, v.consentData, v.consentTerms])
+    saveDraftNow()
+  }, [draftLoaded, running, resultId, v.product, v.tenor, v.purpose, v.consentCredit, v.consentData, v.consentTerms, saveDraftNow])
+  const flushDraftOnBlur = React.useCallback(() => {
+    if (!draftLoaded || running || resultId) return
+    saveDraftNow()
+  }, [draftLoaded, running, resultId, saveDraftNow])
 
   if (running) {
     return (
@@ -195,7 +207,7 @@ function ApplyForm({ borrower }: { borrower: Borrower }) {
               <Controller
                 control={form.control}
                 name="amount"
-                render={({ field }) => <MoneyInput id="ap-amount" value={field.value} onValueChange={field.onChange} aria-invalid={!!error || undefined} aria-describedby="ap-amount-h" />}
+                render={({ field }) => <MoneyInput id="ap-amount" value={field.value} onValueChange={field.onChange} onBlur={flushDraftOnBlur} aria-invalid={!!error || undefined} aria-describedby="ap-amount-h" />}
               />
               <span id="ap-amount-h" className="text-xs text-muted-foreground">
                 {formatPeso(P.min)} to {formatPeso(P.max)}
@@ -233,11 +245,11 @@ function ApplyForm({ borrower }: { borrower: Borrower }) {
             />
             <div className="mb-3 grid gap-[5px]">
               <Label htmlFor="ap-income">Monthly income</Label>
-              <Controller control={form.control} name="income" render={({ field }) => <MoneyInput id="ap-income" value={field.value} onValueChange={field.onChange} aria-invalid={!!error || undefined} />} />
+              <Controller control={form.control} name="income" render={({ field }) => <MoneyInput id="ap-income" value={field.value} onValueChange={field.onChange} onBlur={flushDraftOnBlur} aria-invalid={!!error || undefined} />} />
             </div>
             <div className="mb-3 grid gap-[5px]">
               <Label htmlFor="ap-obligations">Monthly loan payments elsewhere</Label>
-              <Controller control={form.control} name="obligations" render={({ field }) => <MoneyInput id="ap-obligations" value={field.value} onValueChange={field.onChange} />} />
+              <Controller control={form.control} name="obligations" render={({ field }) => <MoneyInput id="ap-obligations" value={field.value} onValueChange={field.onChange} onBlur={flushDraftOnBlur} />} />
             </div>
             <div className="mb-3 grid gap-[5px]">
               <Label htmlFor="ap-purpose">What is it for?</Label>

@@ -22,11 +22,22 @@ describe("plainStatusForStage", () => {
     expect(st.cta).toBeNull()
   })
 
-  it("states the real limitation for Offer, with no accept action", () => {
+  it("shows Offer as approved, pointing at the real accept-offer action below it (DOC-4)", () => {
     const st = plainStatusForStage("Offer", null)
     expect(st.pill[0]).toBe("Approved")
-    expect(st.cta).toBeNull()
-    expect(st.p).toMatch(/loan officer/)
+    expect(st.p).toMatch(/accept it/)
+  })
+
+  it("shows Documentation as action needed, pointing at the real signing action below it (DOC-4)", () => {
+    const st = plainStatusForStage("Documentation", null)
+    expect(st.pill[0]).toBe("Action needed")
+    expect(st.h).toMatch(/Sign/)
+  })
+
+  it("shows Booking as in progress, no internal stage name", () => {
+    const st = plainStatusForStage("Booking", null)
+    expect(st.pill[0]).toBe("In progress")
+    expect(st.h).not.toMatch(/Booking/)
   })
 
   it("shows funds released for Disbursed", () => {

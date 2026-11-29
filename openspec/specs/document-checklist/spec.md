@@ -7,7 +7,7 @@ Tracks, per application, which required documents have been received and verifie
 ## Requirements
 
 ### Requirement: A per-application document checklist is seeded from the product and applicant type
-Every real application SHALL have a document checklist: a Government ID item always, plus an income-proof item (Payslip for a borrower with a stable income history, Business permit otherwise). Each item SHALL report its own status: Missing, Received, or Verified.
+Every real application SHALL have a document checklist: a Government ID item always, plus an income-proof item (Payslip for a borrower with a stable income history, Business permit otherwise). Each intake item SHALL report its own status: Missing, Received, or Verified. Once the borrower has accepted their offer, the checklist also includes the application's closing-document items, each reporting Sent for signature, Signed, or Acknowledged.
 
 #### Scenario: Checklist reflects the borrower's own applicant type
 - **GIVEN** a real application for a borrower with a stable income history
@@ -17,7 +17,12 @@ Every real application SHALL have a document checklist: a Government ID item alw
 #### Scenario: An unuploaded item shows Missing
 - **GIVEN** a real application with no documents uploaded yet
 - **WHEN** staff view its document checklist
-- **THEN** every item shows status Missing
+- **THEN** every intake item shows status Missing
+
+#### Scenario: Closing-document items appear only once the offer is accepted
+- **GIVEN** a real application not yet in `Documentation` or `Booking` stage
+- **WHEN** staff view its document checklist
+- **THEN** no closing-document item is shown for it
 
 ### Requirement: An officer can upload a document against a checklist item
 An officer SHALL be able to upload a document for one of the application's own checklist items while the application is in an open stage. The upload SHALL be rejected, naming the accepted types, if the file type is not PDF, JPG, or PNG. The upload SHALL be rejected, stating the size limit and the file's actual size, if it exceeds the configured limit. An accepted upload SHALL be scanned before being marked Received.

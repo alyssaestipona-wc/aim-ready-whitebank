@@ -40,11 +40,14 @@ import {
 import { ConsentEntity, type ConsentKind } from './consent.entity';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
+import { UserEntity } from '../users/user.entity';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import type { ListApplicationsDto } from './dto/list-applications.dto';
 import type { DecideApplicationDto } from './dto/decide-application.dto';
 import type { RequestInfoDto } from './dto/request-info.dto';
 import type { RecommendApplicationDto } from './dto/recommend-application.dto';
+import type { AcceptOfferDto } from './dto/accept-offer.dto';
+import type { SignDocumentsDto } from './dto/sign-documents.dto';
 import {
   PRODUCTS,
   POLICY,
@@ -55,17 +58,27 @@ import {
   GRADE_RATE,
   OVERRIDE_REASON_CODES,
   OVERRIDE_THRESHOLD,
+  requiredClosingDocumentItems,
   requiredDocumentItems,
   SLA_HOURS,
 } from './policy';
 
 const TERMS_VERSION = 'v3.2';
+/**
+ * `Documentation`/`Booking` are included so `create()`'s duplicate-open-
+ * application check still treats an application mid-closing as open (a
+ * borrower can't start a second application for the same product while an
+ * earlier one hasn't reached a terminal stage yet).
+ */
 const OPEN_STAGES: ApplicationStage[] = [
   'Review',
   'Info requested',
   'Approval',
   'Offer',
+  'Documentation',
+  'Booking',
 ];
+const CLOSING_SIGNATURE_ITEM_IDS = ['loan-agreement', 'promissory-note'];
 const POSTGRES_UNIQUE_VIOLATION = '23505';
 const UUID_RE =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -180,8 +193,22 @@ export type ApprovePreviewResult =
 export type DocumentChecklistItem = {
   itemId: string;
   label: string;
-  status: 'Missing' | 'Received' | 'Verified';
+  status:
+    | 'Missing'
+    | 'Received'
+    | 'Verified'
+    | 'Sent for signature'
+    | 'Signed'
+    | 'Acknowledged';
 };
+
+export type AcceptOfferResult =
+  | { ok: true; checklist: DocumentChecklistItem[] }
+  | { ok: false; error: string };
+
+export type SignClosingDocumentsResult =
+  | { ok: true; stage: 'Booking'; checklist: DocumentChecklistItem[] }
+  | { ok: false; error: string };
 
 export type UploadDocumentResult =
   | { ok: true; checklist: DocumentChecklistItem[] }
@@ -294,6 +321,20 @@ function activityHistory(
       who: null,
     });
   }
+  if (application.stage === 'Documentation' && application.stageEnteredAt) {
+    events.push({
+      at: application.stageEnteredAt,
+      what: 'Offer accepted; closing documents sent for signature',
+      who: application.borrowerId,
+    });
+  }
+  if (application.stage === 'Booking' && application.stageEnteredAt) {
+    events.push({
+      at: application.stageEnteredAt,
+      what: 'Closing documents signed',
+      who: application.borrowerId,
+    });
+  }
   return events.sort((a, b) => b.at.getTime() - a.at.getTime());
 }
 
@@ -326,6 +367,8 @@ export class ApplicationsService {
     private readonly consents: Repository<ConsentEntity>,
     @InjectRepository(BorrowerProfileEntity)
     private readonly profiles: Repository<BorrowerProfileEntity>,
+    @InjectRepository(UserEntity)
+    private readonly users: Repository<UserEntity>,
     private readonly dataSource: DataSource,
     private readonly tenantConfig: TenantConfigService,
     private readonly auditLog: AuditLogService,
@@ -690,20 +733,39 @@ export class ApplicationsService {
    * Merges the seeded required items with whatever's actually been
    * uploaded - an item with no entry in `documents` is `Missing`. Computed
    * on read, never stored, same principle as `slaHoursLeft()`.
+   *
+   * Closing-document items (DOC-4) are appended only once they actually
+   * exist in `documents` - unlike intake items, they aren't seeded as
+   * `Missing` before `acceptOffer()` creates them, since they have no
+   * meaning before the offer is accepted.
    */
   private checklistFor(
     stable: boolean,
     documents: DocumentItem[] | null,
   ): DocumentChecklistItem[] {
     const uploaded = documents ?? [];
-    return requiredDocumentItems(stable).map((item) => {
+    const intake: DocumentChecklistItem[] = requiredDocumentItems(stable).map(
+      (item) => {
+        const found = uploaded.find((d) => d.itemId === item.itemId);
+        return {
+          itemId: item.itemId,
+          label: item.label,
+          status: found ? found.status : 'Missing',
+        };
+      },
+    );
+    const closing: DocumentChecklistItem[] = [];
+    for (const item of requiredClosingDocumentItems()) {
       const found = uploaded.find((d) => d.itemId === item.itemId);
-      return {
-        itemId: item.itemId,
-        label: item.label,
-        status: found ? found.status : 'Missing',
-      };
-    });
+      if (found) {
+        closing.push({
+          itemId: item.itemId,
+          label: item.label,
+          status: found.status,
+        });
+      }
+    }
+    return [...intake, ...closing];
   }
 
   /**
@@ -1345,6 +1407,246 @@ export class ApplicationsService {
       feeRate:
         PRODUCTS[application.productCode as keyof typeof PRODUCTS].feeRate,
     });
+  }
+
+  /**
+   * A borrower accepts their own `Offer`-stage application's terms,
+   * acknowledging the disclosure statement - ported from the simulated
+   * console's own `acceptOffer(acknowledged)` (`apps/web/src/mock/actions.ts`),
+   * same refusal message. Generates the full closing-document checklist in
+   * one atomic step: the disclosure statement immediately `Acknowledged`,
+   * the loan agreement and promissory note `Sent for signature` - the
+   * simulated flow spreads this across two steps (an `advanceBank()` timer
+   * tick generates the agreement/note later) because it simulates a
+   * background bank process; the real pipeline has no such process to
+   * simulate a delay against, so there is nothing to wait on (see
+   * design.md's own note on this deliberate collapse).
+   *
+   * Race-safe the same way `applyDecision()` is: the write is a conditional
+   * `UPDATE ... WHERE stage = 'Offer' AND documents = :prev`, not a
+   * `findOne` + `save()`. The `documents` pin (not just `stage`) matters
+   * here specifically because `Offer` is still an `OPEN_STAGES` member - an
+   * officer verifying an unrelated intake document
+   * (`uploadDocument()`/`verifyDocument()`) could otherwise race this same
+   * write to the same jsonb column.
+   */
+  async acceptOffer(
+    user: SessionUser,
+    applicationId: string,
+    dto: AcceptOfferDto,
+  ): Promise<AcceptOfferResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    let profile: BorrowerProfileEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+      profile = application
+        ? await this.profiles.findOne({
+            where: { userId: application.borrowerId, tenantId: user.tenantId },
+          })
+        : null;
+    } catch (err) {
+      this.logger.error(
+        'Offer acceptance failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    // Same "not found" for a missing application and one that isn't the
+    // caller's own as `close()`/`disclosureForBorrower()` - prevents a
+    // borrower enumerating valid ids within their tenant.
+    if (
+      !application ||
+      application.tenantId !== user.tenantId ||
+      application.borrowerId !== user.sub
+    ) {
+      throw new NotFoundException();
+    }
+    if (!dto.acknowledged) {
+      return {
+        ok: false,
+        error: 'Acknowledge the disclosure statement first.',
+      };
+    }
+    if (application.stage !== 'Offer') {
+      return { ok: false, error: 'No offer right now.' };
+    }
+    const now = new Date().toISOString();
+    const closingDocuments: DocumentItem[] = requiredClosingDocumentItems().map(
+      (item) => ({
+        itemId: item.itemId,
+        label: item.label,
+        status:
+          item.itemId === 'disclosure-statement'
+            ? 'Acknowledged'
+            : 'Sent for signature',
+        fileName: `${item.label}.pdf`,
+        sizeBytes: 0,
+        mimeType: 'application/pdf',
+        uploadedAt: now,
+        verifiedAt: null,
+      }),
+    );
+    const existing = (application.documents ?? []).filter(
+      (d) => !closingDocuments.some((c) => c.itemId === d.itemId),
+    );
+    const documents = [...existing, ...closingDocuments];
+    const written = await this.writeDocumentsAndStage(
+      applicationId,
+      'Offer',
+      application.documents,
+      documents,
+      'Documentation',
+    );
+    if (!written) {
+      return {
+        ok: false,
+        error: 'No offer right now.',
+      };
+    }
+    return {
+      ok: true,
+      checklist: this.checklistFor(profile?.stable ?? true, documents),
+    };
+  }
+
+  /**
+   * A borrower e-signs every currently pending closing document in one
+   * call - ported from the simulated console's own `signDocuments(typedName,
+   * agree)`, same validation messages, same "sign every `Sent for
+   * signature` item at once" behavior (not a per-item endpoint). SIMULATED
+   * e-signature: no real signature image or cryptographic signing, just a
+   * real state transition plus the typed name and a timestamp (see
+   * design.md's non-goals).
+   *
+   * Once every closing item is signed/acknowledged, this same write also
+   * advances `Documentation` -> `Booking` - a single atomic operation, not
+   * a separate follow-up write. `Booking` is terminal for this slice.
+   */
+  async signClosingDocuments(
+    user: SessionUser,
+    applicationId: string,
+    dto: SignDocumentsDto,
+  ): Promise<SignClosingDocumentsResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    let borrower: UserEntity | null;
+    let profile: BorrowerProfileEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+      borrower = application
+        ? await this.users.findOne({
+            where: { id: application.borrowerId, tenantId: user.tenantId },
+          })
+        : null;
+      profile = application
+        ? await this.profiles.findOne({
+            where: { userId: application.borrowerId, tenantId: user.tenantId },
+          })
+        : null;
+    } catch (err) {
+      this.logger.error(
+        'Document signing failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (
+      !application ||
+      !borrower ||
+      application.tenantId !== user.tenantId ||
+      application.borrowerId !== user.sub
+    ) {
+      throw new NotFoundException();
+    }
+    const pending = (application.documents ?? []).filter(
+      (d) =>
+        CLOSING_SIGNATURE_ITEM_IDS.includes(d.itemId) &&
+        d.status === 'Sent for signature',
+    );
+    if (application.stage !== 'Documentation' || pending.length === 0) {
+      return { ok: false, error: 'Nothing to sign.' };
+    }
+    if (dto.typedName.trim().toLowerCase() !== borrower.name.toLowerCase()) {
+      return {
+        ok: false,
+        error: `Type your name exactly as it appears on your account: ${borrower.name}.`,
+      };
+    }
+    if (!dto.agree) {
+      return {
+        ok: false,
+        error: 'Tick the box to agree to sign electronically.',
+      };
+    }
+    const now = new Date().toISOString();
+    const documents = (application.documents ?? []).map((d) =>
+      pending.some((p) => p.itemId === d.itemId)
+        ? { ...d, status: 'Signed' as const, verifiedAt: now }
+        : d,
+    );
+    const written = await this.writeDocumentsAndStage(
+      applicationId,
+      'Documentation',
+      application.documents,
+      documents,
+      'Booking',
+    );
+    if (!written) {
+      return {
+        ok: false,
+        error:
+          'This application’s documents changed in the meantime. Reload and try again.',
+      };
+    }
+    return {
+      ok: true,
+      stage: 'Booking',
+      checklist: this.checklistFor(profile?.stable ?? true, documents),
+    };
+  }
+
+  /**
+   * Writes a new `documents` array together with the stage transition it
+   * triggers, in one atomic conditional `UPDATE ... WHERE stage = :from AND
+   * documents = :prev` - the same optimistic-concurrency shape
+   * `writeDocuments()`/`applyDecision()` already use, combined into a
+   * single write so the document write and the stage advance can never be
+   * observed apart. `affected !== 1` means another request already changed
+   * the stage or the documents array first.
+   */
+  private async writeDocumentsAndStage(
+    applicationId: string,
+    fromStage: ApplicationStage,
+    prevDocuments: DocumentItem[] | null,
+    nextDocuments: DocumentItem[],
+    toStage: ApplicationStage,
+  ): Promise<boolean> {
+    const qb = this.applications
+      .createQueryBuilder()
+      .update(ApplicationEntity)
+      .set({
+        documents: nextDocuments,
+        stage: toStage,
+        stageEnteredAt: new Date(),
+      })
+      .where('id = :id AND stage = :fromStage', {
+        id: applicationId,
+        fromStage,
+      });
+    if (prevDocuments === null) {
+      qb.andWhere('documents IS NULL');
+    } else {
+      qb.andWhere('documents = CAST(:prev AS jsonb)', {
+        prev: JSON.stringify(prevDocuments),
+      });
+    }
+    const result = await qb.execute();
+    return result.affected === 1;
   }
 
   /**

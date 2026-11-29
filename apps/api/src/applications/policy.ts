@@ -187,6 +187,27 @@ export function requiredDocumentItems(
 }
 
 /**
+ * Closing-document checklist items (DOC-4), generated automatically by
+ * `acceptOffer()` once a borrower accepts their offer. Fixed, not
+ * per-product - no real secured-product (mortgage/title) closing-document
+ * pipeline exists yet (Epic 6 is stretch-tier), so this is the one
+ * unsecured-product closing set, matching the simulated console's own
+ * `sign/page.tsx` (`DOCS`): loan agreement, promissory note, and the
+ * disclosure statement (already acknowledged at acceptance time, not
+ * signed again here).
+ */
+export function requiredClosingDocumentItems(): {
+  itemId: string;
+  label: string;
+}[] {
+  return [
+    { itemId: 'disclosure-statement', label: 'Disclosure statement' },
+    { itemId: 'loan-agreement', label: 'Loan agreement' },
+    { itemId: 'promissory-note', label: 'Promissory note' },
+  ];
+}
+
+/**
  * Re-exported from `@aim-ready/contracts` - the single shared source of
  * truth for these seeded lists, so apps/api's validation whitelist and
  * apps/backoffice's real UI can never silently drift apart (each used to

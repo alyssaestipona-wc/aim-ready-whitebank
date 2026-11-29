@@ -569,7 +569,17 @@ export default function LiveApplicationDetailPage() {
               <tr key={d.itemId}>
                 <td>{d.label}</td>
                 <td>
-                  <Badge variant={d.status === "Verified" ? "ok" : d.status === "Received" ? "warn" : "neutral"}>{d.status}</Badge>
+                  <Badge
+                    variant={
+                      d.status === "Verified" || d.status === "Signed" || d.status === "Acknowledged"
+                        ? "ok"
+                        : d.status === "Received" || d.status === "Sent for signature"
+                          ? "warn"
+                          : "neutral"
+                    }
+                  >
+                    {d.status}
+                  </Badge>
                 </td>
                 {canManageDocuments && (
                   <td>

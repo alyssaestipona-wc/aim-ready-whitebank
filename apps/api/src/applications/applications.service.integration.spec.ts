@@ -3130,6 +3130,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.consentRecords(TENANT_ID),

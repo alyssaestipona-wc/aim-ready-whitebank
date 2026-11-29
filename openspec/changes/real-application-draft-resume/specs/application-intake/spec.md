@@ -3,7 +3,7 @@
 ## ADDED Requirements
 
 ### Requirement: A borrower's incomplete application autosaves and can be resumed
-A signed-in borrower SHALL be able to save a partial, not-yet-valid application for a product as a draft, and retrieve it later to resume. Saving a draft SHALL NOT run the decision pipeline and SHALL NOT create a real application. A draft older than 30 days (configurable) SHALL be treated as no longer available.
+A signed-in borrower SHALL be able to save a partial, not-yet-valid application for a product as a draft, and retrieve it later to resume. Saving a draft SHALL NOT run the decision pipeline and SHALL NOT create a real application. A draft older than 30 days (configurable) SHALL be treated as no longer available. A draft mirrors every `CreateApplicationDto` field (product, amount, tenor, income, obligations, purpose, and the three consent booleans), each optional.
 
 #### Scenario: Borrower saves a partial draft
 - **GIVEN** a signed-in borrower who has filled in only some fields of a product's application form

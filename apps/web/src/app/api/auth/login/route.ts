@@ -20,6 +20,7 @@ export async function POST(request: NextRequest) {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ email, password, appScope: "borrower" }),
     })
+    if (!res.ok) return NextResponse.json({ ok: false, error: "We can't sign you in right now. Try again shortly." })
     body = await res.json()
   } catch {
     return NextResponse.json({ ok: false, error: "We can't sign you in right now. Try again shortly." })

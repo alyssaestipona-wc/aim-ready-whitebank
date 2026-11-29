@@ -8,8 +8,7 @@ import * as React from "react"
 
 import { useSessionRole } from "@/mock"
 import { DECLINE_CODES } from "@/mock/constants"
-import { getSessionToken } from "@/mock/session"
-import { decodeSessionToken } from "@/lib/decode-session-token"
+import { getIdentity } from "@/mock/session"
 import {
   analyzeBankStatement,
   decideApplication,
@@ -34,9 +33,7 @@ function SlaLine({ hours }: { hours: number | null }) {
 }
 
 function currentSub(): string | null {
-  const token = getSessionToken()
-  if (!token) return null
-  return decodeSessionToken(token)?.sub ?? null
+  return getIdentity()?.sub ?? null
 }
 
 type Decision = {

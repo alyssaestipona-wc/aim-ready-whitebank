@@ -6,8 +6,10 @@ import { sessionTokenPayloadSchema, type SessionTokenPayload } from "@aim-ready/
  * Verifies the session token apps/api's identity service issued, without
  * calling it — `src/proxy.ts` always runs on Next.js 16's Node.js runtime
  * (never Edge, not configurable), so `node:crypto` is safe here. Never
- * import this from a client component; `src/lib/decode-session-token.ts`
- * is the browser-safe, signature-unchecked counterpart used for UI only.
+ * import this from a client component; the real token itself never
+ * reaches the client at all (docs/adr/0011) — `mock/session.ts`'s
+ * non-secret `wbl_staff_identity` cookie is the browser-safe counterpart
+ * used for UI only.
  */
 
 function secret(): string {

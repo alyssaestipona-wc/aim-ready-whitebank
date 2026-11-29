@@ -8,8 +8,9 @@ import { Button, Checkbox, EmptyState, Label, MoneyInput, NativeSelect, NativeSe
 
 import { BwCard, BwList, CheckRow, ErrorNote, PageSkeleton, PageTitle, SectionLabel, usePortal } from "@/components/portal"
 import { CtaLink, StatusPillFor } from "@/components/status-view"
-import { actions, estimateMonthly, plainStatus, PRODUCTS, PURPOSES, TENOR_CHOICES, useBorrowerState, type ApplicationForm, type Borrower, type ProductCode } from "@/mock"
+import { actions, plainStatus, PRODUCTS, PURPOSES, TENOR_CHOICES, useBorrowerState, type ApplicationForm, type Borrower, type ProductCode } from "@/mock"
 import { applySchema, type ApplyValues } from "@/mock/schemas"
+import { estimate as fetchEstimate } from "@/lib/applications"
 
 const CONSENTS = [
   ["consentCredit", "I allow Kalinaw Bank to check my credit history with a credit bureau."],
@@ -44,6 +45,22 @@ function ApplyForm({ borrower }: { borrower: Borrower }) {
   })
   const v = useWatch({ control: form.control }) as ApplyValues
   const P = PRODUCTS[v.product]
+
+  const amountC = v.amount === null ? 0 : toCentavos(v.amount)
+  const amountTenorValid = amountC >= P.min && amountC <= P.max && v.tenor >= P.tenorMin && v.tenor <= P.tenorMax
+  const [fetchedEstimate, setFetchedEstimate] = React.useState<number | null>(null)
+  React.useEffect(() => {
+    if (!amountTenorValid) return
+    let cancelled = false
+    fetchEstimate({ product: v.product, amount: amountC, tenor: v.tenor }).then((r) => {
+      if (cancelled) return
+      setFetchedEstimate(r.ok && r.data.ok ? r.data.monthlyPayment : null)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [v.product, amountC, v.tenor, amountTenorValid])
+  const estimatedMonthly = amountTenorValid ? fetchedEstimate : null
 
   if (running) {
     return (
@@ -100,7 +117,6 @@ function ApplyForm({ borrower }: { borrower: Borrower }) {
     setResultId(r.id)
   })
 
-  const amountC = v.amount === null ? 0 : toCentavos(v.amount)
   return (
     <div>
       <PageTitle title="Apply for a loan" back={step === 1 ? "/" : undefined} />
@@ -148,9 +164,11 @@ function ApplyForm({ borrower }: { borrower: Borrower }) {
             <BwCard className="bg-g-50">
               <div className="text-xs text-muted-foreground">Estimated monthly payment</div>
               <div data-testid="estimate" className="text-2xl leading-[1.1] font-semibold tracking-[-0.03em] text-strong tabular-nums">
-                {formatPeso(estimateMonthly(v.product, amountC, v.tenor), { decimals: 2 })}
+                {estimatedMonthly === null ? "—" : formatPeso(estimatedMonthly, { decimals: 2 })}
               </div>
-              <div className="mt-0.5 text-xs text-muted-foreground">Indicative, calculated by Kalinaw core banking (simulated). Your final rate depends on your application.</div>
+              <div className="mt-0.5 text-xs text-muted-foreground">
+                Indicative, using a typical rate for illustration. Your actual rate depends on your approved credit grade once you apply.
+              </div>
             </BwCard>
           </>
         )}

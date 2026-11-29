@@ -1,7 +1,13 @@
 import 'reflect-metadata';
 
 import { ROLES_KEY } from '../auth/decorators/roles.decorator';
+import { IS_PUBLIC_KEY } from '../auth/decorators/public.decorator';
 import { ApplicationsController } from './applications.controller';
+import { CalculatorController } from './calculator.controller';
+import type {
+  ApplicationsService,
+  EstimateResult,
+} from './applications.service';
 
 /** Reads `@Roles` metadata by identity, not by calling the method. */
 const proto = ApplicationsController.prototype as unknown as Record<
@@ -84,5 +90,31 @@ describe('ApplicationsController roles', () => {
   it('restricts submitBooking to ops and checkBooking to opssup', () => {
     expect(rolesOf(proto.submitBooking)).toEqual(['ops']);
     expect(rolesOf(proto.checkBooking)).toEqual(['opssup']);
+  });
+});
+
+/**
+ * `CalculatorController` is its own controller specifically so the
+ * no-authentication-required estimate route never inherits
+ * `ApplicationsController`'s class-level `@Roles('borrower')` -
+ * `@Public()` must be on this class, not merely assumed.
+ */
+describe('CalculatorController', () => {
+  it('is marked @Public() at the class level', () => {
+    expect(Reflect.getMetadata(IS_PUBLIC_KEY, CalculatorController)).toBe(true);
+  });
+
+  it('delegates estimate requests to ApplicationsService.estimate unchanged', () => {
+    const expected: EstimateResult = { ok: true, monthlyPayment: 12345 };
+    const estimate = jest.fn().mockReturnValue(expected);
+    const controller = new CalculatorController({
+      estimate,
+    } as unknown as ApplicationsService);
+
+    const dto = { product: 'PL' as const, amount: 100000, tenor: 12 };
+    const result = controller.estimate(dto);
+
+    expect(estimate).toHaveBeenCalledWith(dto);
+    expect(result).toBe(expected);
   });
 });

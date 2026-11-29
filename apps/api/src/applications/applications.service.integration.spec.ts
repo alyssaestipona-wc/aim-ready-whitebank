@@ -3681,4 +3681,44 @@ describe('ApplicationsService (integration)', () => {
       expect(log?.detail).toMatchObject({ ok: false, applicationId: null });
     });
   });
+
+  describe('estimate', () => {
+    it('returns a real monthly repayment for a valid request and creates no application', async () => {
+      const before = await applications.count();
+      const result = service.estimate({
+        product: 'PL',
+        amount: PRODUCTS.PL.min,
+        tenor: 12,
+      });
+      expect(result.ok).toBe(true);
+      expect(result).toMatchObject({ ok: true });
+      if (result.ok) expect(result.monthlyPayment).toBeGreaterThan(0);
+      const after = await applications.count();
+      expect(after).toBe(before);
+    });
+
+    it('rejects an amount outside the product limits, naming the actual limits', () => {
+      const result = service.estimate({
+        product: 'PL',
+        amount: PRODUCTS.PL.max + 1,
+        tenor: 12,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error).toContain('Enter an amount between');
+      }
+    });
+
+    it('rejects a tenor outside the product limits, naming the actual limits', () => {
+      const result = service.estimate({
+        product: 'PL',
+        amount: PRODUCTS.PL.min,
+        tenor: PRODUCTS.PL.tenorMax + 1,
+      });
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.error).toContain('Enter a term between');
+      }
+    });
+  });
 });

@@ -2,13 +2,13 @@
 
 import * as React from "react"
 import { formatPeso } from "@aim-ready/core"
-import { Button, Checkbox, EmptyState, Input, Label, useToast } from "@aim-ready/ui"
-import type { BorrowerApplicationListItem, BorrowerDisclosureResponse } from "@aim-ready/contracts"
+import { Button, Checkbox, CoreLabel, EmptyState, Input, Label, Pager, paginate, useToast } from "@aim-ready/ui"
+import type { BorrowerApplicationListItem, BorrowerDisclosureResponse, LoanViewResponse } from "@aim-ready/contracts"
 
-import { BwCard, CheckRow, ErrorNote, PageSkeleton, PageTitle } from "@/components/portal"
+import { Amount, BwCard, BwList, CheckRow, ErrorNote, PageSkeleton, PageTitle, SectionLabel } from "@/components/portal"
 import { StatusPillFor } from "@/components/status-view"
 import { decodeSessionToken } from "@/lib/decode-session-token"
-import { acceptOffer, getDisclosure, getSessionToken, listMyApplications, signDocuments } from "@/lib/applications"
+import { acceptOffer, getDisclosure, getLoan, getSessionToken, listMyApplications, signDocuments } from "@/lib/applications"
 import { plainStatusForStage } from "@/lib/plain-status"
 
 const REFETCH_MS = 30_000
@@ -71,6 +71,93 @@ function LoanTerms({ applicationId }: { applicationId: string }) {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+const LOAN_SCHEDULE_PAGE_SIZE = 12
+
+type LoanState = { loading: true } | { loading: false; data: LoanViewResponse } | { loading: false; error: string }
+
+/**
+ * SS-3's real loan view: the account/schedule/transactions (genuinely
+ * core-banking data, labeled with `CoreLabel`) and release details/effective
+ * rate (disclosure math, NOT core-banking data - per
+ * `real-loan-view`'s spec, these must NOT carry the core-banking label).
+ * Fetched once on mount, not gated behind a toggle like `LoanTerms` -
+ * `Disbursed` is the application's terminal, current state, so the loan is
+ * shown directly rather than behind an extra click. Ported from the
+ * simulated console's own `/loan` page's UX shape.
+ */
+function LoanView({ applicationId }: { applicationId: string }) {
+  const [state, setState] = React.useState<LoanState>({ loading: true })
+  const [page, setPage] = React.useState(1)
+
+  React.useEffect(() => {
+    let cancelled = false
+    getLoan(applicationId).then((res) => {
+      if (cancelled) return
+      setState(res.ok ? { loading: false, data: res.data } : { loading: false, error: res.error })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [applicationId])
+
+  if (state.loading) {
+    return (
+      <div className="mt-2.5">
+        <p className="m-0 text-sm text-muted-foreground">Loading your loan…</p>
+      </div>
+    )
+  }
+  if ("error" in state) {
+    return (
+      <div className="mt-2.5">
+        <p role="alert" className="m-0 text-sm text-danger">
+          {state.error}
+        </p>
+      </div>
+    )
+  }
+
+  const { account, schedule, netProceeds, effectiveRatePct } = state.data
+  const pg = paginate(schedule, page, LOAN_SCHEDULE_PAGE_SIZE)
+
+  return (
+    <div className="mt-2.5">
+      <p className="m-0 mb-2.5">
+        <CoreLabel />
+      </p>
+      <BwCard dark>
+        <div className="text-xs text-white/60">Outstanding balance · {account.loanNo}</div>
+        <Amount className="text-white">{formatPeso(account.principal, { decimals: 2 })}</Amount>
+      </BwCard>
+      <BwList
+        rows={[
+          ["Loan", account.loanNo],
+          ["Released", `${formatPeso(netProceeds)} to ${account.disbTo}`],
+          ["Term", `${account.tenor} months`],
+          ["Effective rate", `${effectiveRatePct.toFixed(2)}% a year`],
+        ]}
+      />
+      <p className="m-0 mt-1.5 text-2xs text-muted-foreground">Release details and effective rate are calculated figures, not read from core banking.</p>
+      <SectionLabel>Repayment schedule · {account.tenor} payments</SectionLabel>
+      <div className="overflow-hidden rounded-2xl border border-border bg-paper">
+        <ul aria-label="Repayment schedule" className="m-0 list-none p-0">
+          {pg.rows.map((r) => (
+            <li key={r.period} className="flex justify-between gap-2.5 border-t border-border-soft px-3.5 py-[11px] text-sm first:border-t-0">
+              <span className="text-muted-foreground">Payment {r.period}</span>
+              <b className="text-right font-semibold text-strong tabular-nums">
+                {formatPeso(r.payment, { decimals: 2 })}
+                <br />
+                <small className="font-normal text-muted-foreground">balance {formatPeso(r.balance, { decimals: 2 })}</small>
+              </b>
+            </li>
+          ))}
+        </ul>
+      </div>
+      <Pager page={pg} onPage={setPage} className="mt-2.5" />
     </div>
   )
 }
@@ -252,6 +339,7 @@ export default function MyApplicationsPage() {
                 </>
               )}
               {a.stage === "Documentation" && <SignDocumentsAction applicationId={a.id} onDone={load} />}
+              {a.stage === "Disbursed" && <LoanView applicationId={a.id} />}
             </BwCard>
           )
         })

@@ -40,12 +40,13 @@ describe('ApplicationsController roles', () => {
     expect(rolesOf(proto.detail)).toEqual(STAFF_ROLES);
   });
 
-  it('leaves create/close/mine/disclosure borrower-only at the class level', () => {
+  it('leaves create/close/mine/disclosure/loan borrower-only at the class level', () => {
     expect(rolesOf(ApplicationsController)).toEqual(['borrower']);
     expect(rolesOf(proto.create)).toBeUndefined();
     expect(rolesOf(proto.close)).toBeUndefined();
     expect(rolesOf(proto.mine)).toBeUndefined();
     expect(rolesOf(proto.disclosure)).toBeUndefined();
+    expect(rolesOf(proto.loan)).toBeUndefined();
   });
 
   it('leaves saveDraft/getDraft borrower-only at the class level, no method override', () => {

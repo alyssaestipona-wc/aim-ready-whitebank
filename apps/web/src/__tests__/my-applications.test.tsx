@@ -49,6 +49,29 @@ function mockFetchOnce(status: number, body: unknown) {
   vi.mocked(fetch).mockImplementationOnce(async () => jsonResponse(status, body))
 }
 
+const LOAN_VIEW = {
+  account: {
+    id: "loan-1",
+    applicationId: "app-1",
+    loanNo: "LN-0001",
+    principal: 15_000_000,
+    tenor: 14,
+    grade: "B",
+    monthlyPayment: 1_200_000,
+    disbTo: "SIM-borrower-1",
+    status: "Active",
+    disbursedAt: "2026-11-29T06:00:00.000Z",
+  },
+  schedule: Array.from({ length: 14 }, (_, i) => ({
+    period: i + 1,
+    payment: 1_200_000,
+    balance: 15_000_000 - 1_200_000 * (i + 1),
+  })),
+  transactions: [{ type: "disbursement", amount: 15_000_000, at: "2026-11-29T06:00:00.000Z" }],
+  netProceeds: 14_700_000,
+  effectiveRatePct: 21.34,
+}
+
 describe("my-applications (real)", () => {
   beforeEach(() => resetAll())
 
@@ -108,6 +131,10 @@ describe("my-applications (real)", () => {
       expect(screen.getByText(/We're reviewing your application/)).toBeInTheDocument()
 
       mockFetchOnce(200, [{ ...ITEM, stage: "Disbursed" }])
+      // Reaching Disbursed renders the real loan view (SS-3), which fires
+      // its own fetch - queue its response too so it doesn't fall through
+      // to the shared fetch mock's "unmocked fetch" catch-all.
+      mockFetchOnce(200, LOAN_VIEW)
       await act(async () => {
         await vi.advanceTimersByTimeAsync(30_000)
       })
@@ -201,6 +228,64 @@ describe("loan terms (real disclosure)", () => {
 
     await userEvent.click(screen.getByRole("button", { name: "Hide loan terms" }))
     expect(screen.queryByText("₱90,000")).not.toBeInTheDocument()
+  })
+})
+
+describe("loan view (real, SS-3)", () => {
+  beforeEach(() => resetAll())
+
+  it("does not show the loan view for a non-Disbursed-stage application", async () => {
+    signIn()
+    mockFetchOnce(200, [ITEM])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByText(/We're reviewing your application/)).toBeInTheDocument())
+    expect(screen.queryByText("Read live from core banking")).not.toBeInTheDocument()
+  })
+
+  it("shows the real loan, labeling the account/balance/schedule as core banking but NOT release details/effective rate", async () => {
+    signIn()
+    // A Disbursed-stage application renders LoanView in the very same
+    // render as the list itself (not a later transition), which fires its
+    // own fetch right away - both responses must be queued before render.
+    mockFetchOnce(200, [{ ...ITEM, stage: "Disbursed" }])
+    mockFetchOnce(200, LOAN_VIEW)
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByText("LN-0001")).toBeInTheDocument())
+    expect(screen.getByText("₱150,000.00")).toBeInTheDocument()
+    expect(screen.getByText("21.34% a year")).toBeInTheDocument()
+
+    // Exactly one core-banking label, covering the account/balance/schedule
+    // only - never duplicated onto the release-details figures.
+    expect(screen.getAllByText("Read live from core banking")).toHaveLength(1)
+    expect(screen.getByText("Release details and effective rate are calculated figures, not read from core banking.")).toBeInTheDocument()
+
+    const lastCall = vi.mocked(fetch).mock.calls.at(-1) as [string, RequestInit]
+    expect(lastCall[0]).toContain("/applications/app-1/loan")
+  })
+
+  it("paginates the repayment schedule 12 per page", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Disbursed" }])
+    mockFetchOnce(200, LOAN_VIEW)
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByText("Payment 1")).toBeInTheDocument())
+    expect(screen.getAllByText(/^Payment \d+$/)).toHaveLength(12)
+    expect(screen.queryByText("Payment 13")).not.toBeInTheDocument()
+
+    await userEvent.click(screen.getByRole("button", { name: "2" }))
+    await waitFor(() => expect(screen.getByText("Payment 13")).toBeInTheDocument())
+    expect(screen.getByText("Payment 14")).toBeInTheDocument()
+    expect(screen.queryByText("Payment 1")).not.toBeInTheDocument()
+  })
+
+  it("shows a distinct error when the loan fetch fails, without breaking the rest of the card", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Disbursed" }])
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("network down"))
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())
+    expect(screen.getByRole("alert")).toHaveTextContent("We can't load your loan right now.")
+    expect(screen.getByText("Funds released")).toBeInTheDocument()
   })
 })
 

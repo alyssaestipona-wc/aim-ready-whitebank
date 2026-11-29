@@ -599,10 +599,10 @@ An amount or tenor outside the product's configured min/max SHALL be rejected, n
 - **THEN** the request is rejected, naming the product's actual limits
 
 ### Requirement: Loan operations can submit a Documentation-complete application for booking
-An `ops`-role staff user SHALL be able to submit a `Booking`-stage application for booking, given its approvals are complete and its closing documents are fully signed (the pre-booking checklist). The submission SHALL carry a client-supplied idempotency key and SHALL advance the application to `Pending checker`.
+An `ops`-role staff user SHALL be able to submit a `Booking`-stage application for booking, given its approvals are complete, its closing documents are fully signed, and the borrower's registration (the point at which real eKYC happens) is within the last 12 months (the pre-booking checklist). The submission SHALL carry a client-supplied idempotency key and SHALL advance the application to `Pending checker`.
 
 #### Scenario: Ops submits a ready application for booking
-- **GIVEN** a `Booking`-stage application with its closing documents fully signed
+- **GIVEN** a `Booking`-stage application with its closing documents fully signed and the borrower registered within the last 12 months
 - **WHEN** an `ops`-role user submits it for booking with an idempotency key
 - **THEN** the application moves to `Pending checker`
 
@@ -620,6 +620,11 @@ An `ops`-role staff user SHALL be able to submit a `Booking`-stage application f
 - **GIVEN** a signed-in staff session with a role other than `ops`
 - **WHEN** it calls the submit-booking endpoint
 - **THEN** the request is refused with an authorization error
+
+#### Scenario: A borrower registered more than 12 months ago is refused
+- **GIVEN** a `Booking`-stage application whose borrower registered more than 12 months ago
+- **WHEN** an `ops`-role user attempts to submit it for booking
+- **THEN** the request is refused, naming the KYC-validity condition, and the application's stage does not change
 
 ### Requirement: A different loan operations user must check a submitted booking
 An `opssup`-role staff user SHALL be able to check a `Pending checker` application. Checking SHALL be refused if the checking user is the same user who submitted it. On success, the system SHALL create the loan account via the core-banking adapter and advance the application to `Disbursed`. On a simulated core-banking failure, the system SHALL record the failure reason and revert the application to `Booking`.

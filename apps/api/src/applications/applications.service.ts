@@ -3281,7 +3281,21 @@ export class ApplicationsService {
       };
     }
 
-    const approvalsComplete = application.decision.outcome === 'approve';
+    // `application.decision.outcome` is the ORIGINAL automated pipeline's
+    // result and stays 'refer' forever once a human reviews a case - it is
+    // never updated by recommend()/decide(). A case that reached this
+    // method's own stage guard above (Booking/Pending checker) has, by
+    // construction, already passed through Offer with a real grade - via
+    // either a straight-through auto-approve or a human recommend+decide
+    // approval - so `decision.grade` being set is the correct, stage-
+    // machine-backed signal here, not the pipeline's own stale outcome
+    // field (which falsely read "no approved offer" for every
+    // human-reviewed booking, not just auto-approved ones).
+    const approvalsComplete = application.decision.grade != null;
+    const approvedAmount =
+      application.recommendation?.amount ?? application.amount;
+    const approvedTenor =
+      application.recommendation?.tenor ?? application.tenor;
     const signed = (application.documents ?? []).filter((d) =>
       CLOSING_SIGNATURE_ITEM_IDS.includes(d.itemId),
     );
@@ -3302,7 +3316,7 @@ export class ApplicationsService {
           label: 'Approvals complete',
           pass: approvalsComplete,
           value: approvalsComplete
-            ? `${formatPeso(application.amount)} / ${application.tenor} months`
+            ? `${formatPeso(approvedAmount)} / ${approvedTenor} months`
             : 'No approved offer',
         },
         {

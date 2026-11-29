@@ -11,6 +11,7 @@ import { DataSource, Repository } from 'typeorm';
 import {
   disclosure,
   formatGovernmentId,
+  formatPeso,
   maskGovernmentId,
   simulateGovernmentIdNumber,
 } from '@aim-ready/core';
@@ -127,6 +128,8 @@ describe('ApplicationsService (integration)', () => {
     'branch-unconfigured-test@kalinaw.test',
     'branch-scoped-customer@email.com',
     'branch-officer-scoped-test@kalinaw.test',
+    'checklist-officer@kalinaw.test',
+    'checklist-approver@kalinaw.test',
   ];
 
   const validBranchDto = (
@@ -2843,6 +2846,103 @@ describe('ApplicationsService (integration)', () => {
       await service.bookingChecklist(user(), appId);
       const stored = await applications.findOne({ where: { id: appId } });
       expect(stored?.stage).toBe('Booking');
+    });
+
+    it('passes Approvals complete for a human-reviewed (not auto-approved) booking, showing the actually-approved amount/tenor', async () => {
+      // Regression test: `application.decision.outcome` stays 'refer'
+      // forever once a human reviews a case - the checklist must not key
+      // off it, or every officer/approver-approved booking (not just
+      // straight-through auto-approvals) would show a false "No approved
+      // offer".
+      const officerId = '88888888-8888-8888-8888-888888888888';
+      const approverId = '99999999-9999-9999-9999-999999999999';
+      await users.save(
+        users.create({
+          id: officerId,
+          tenantId: TENANT_ID,
+          email: 'checklist-officer@kalinaw.test',
+          passwordHash: 'x',
+          appScope: 'staff',
+          role: 'officer',
+          name: 'Checklist Officer',
+        }),
+      );
+      await users.save(
+        users.create({
+          id: approverId,
+          tenantId: TENANT_ID,
+          email: 'checklist-approver@kalinaw.test',
+          passwordHash: 'x',
+          appScope: 'staff',
+          role: 'approver',
+          name: 'Checklist Approver',
+        }),
+      );
+
+      const result = await service.create(
+        user(),
+        validDto({ amount: 25_000_000 }), // over the auto-approval limit, so it refers
+      );
+      if (!result.ok) throw new Error('expected success');
+      const appId = result.applicationId;
+
+      const picked = await service.pick(
+        { sub: officerId, tenantId: TENANT_ID },
+        appId,
+      );
+      if (!picked.ok) throw new Error('expected pick to succeed');
+
+      // 'counter' at a different amount than originally requested - the
+      // real-world path for "approve at the AI's own suggested figure",
+      // confirmed live: a plain 'approve' always forces the application's
+      // own originally-requested amount/tenor, regardless of what's sent.
+      const recommended = await service.recommend(
+        { sub: officerId, tenantId: TENANT_ID },
+        appId,
+        {
+          decision: 'counter',
+          amount: 12_000_000,
+          tenor: 18,
+          reasonCode: OVERRIDE_REASON_CODES[0],
+        },
+      );
+      if (!recommended.ok) {
+        throw new Error('expected recommend to succeed: ' + recommended.error);
+      }
+
+      const decided = await service.decide(
+        { sub: approverId, tenantId: TENANT_ID },
+        appId,
+        { decision: 'approve' },
+      );
+      if (!decided.ok) throw new Error('expected decide to succeed');
+
+      const accepted = await service.acceptOffer(user(), appId, {
+        acknowledged: true,
+      });
+      if (!accepted.ok) throw new Error('expected accept-offer to succeed');
+      const signed = await service.signClosingDocuments(user(), appId, {
+        typedName: 'Test Borrower',
+        agree: true,
+      });
+      if (!signed.ok) throw new Error('expected sign-documents to succeed');
+
+      const res = await service.bookingChecklist(user(), appId);
+      if (!res.ok) throw new Error('expected success');
+      const approvals = res.items.find((i) => i.label === 'Approvals complete');
+      expect(approvals).toMatchObject({
+        pass: true,
+        value: `${formatPeso(12_000_000)} / 18 months`,
+      });
+
+      await consents.query('DELETE FROM consents WHERE application_id = $1', [
+        appId,
+      ]);
+      await applications.query('DELETE FROM applications WHERE id = $1', [
+        appId,
+      ]);
+      await users.query('DELETE FROM users WHERE id = $1', [officerId]);
+      await users.query('DELETE FROM users WHERE id = $1', [approverId]);
     });
   });
 

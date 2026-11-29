@@ -20,7 +20,9 @@ type Grade = (typeof GRADES)[number]
 export default function DecisioningControlsPage() {
   const [data, setData] = React.useState<TenantConfigResponse | null>(null)
   const [error, setError] = React.useState<string | null>(null)
-  const [confirming, setConfirming] = React.useState<"killSwitch" | "bureauDown" | "authority" | null>(null)
+  const [confirming, setConfirming] = React.useState<
+    "killSwitch" | "bureauDown" | "coreBankingDown" | "authority" | null
+  >(null)
   const [limitPesos, setLimitPesos] = React.useState<number | null>(null)
   const [grades, setGrades] = React.useState<Grade[]>([])
 
@@ -42,7 +44,9 @@ export default function DecisioningControlsPage() {
   }, [])
 
   /** Returns an error message on failure, for `ConfirmDialog` to show inline - nothing on success. */
-  async function toggle(flag: "killSwitch" | "bureauDown"): Promise<string | undefined> {
+  async function toggle(
+    flag: "killSwitch" | "bureauDown" | "coreBankingDown",
+  ): Promise<string | undefined> {
     if (!data) return undefined
     const res = await updateTenantConfig({ [flag]: !data[flag] })
     if (!res.ok) return res.error
@@ -91,6 +95,13 @@ export default function DecisioningControlsPage() {
         </Button>
       </Card>
       <Card>
+        <h2>Core banking down</h2>
+        <p>{data.coreBankingDown ? "On — every booking check fails with a simulated core-banking outage." : "Off — core banking is treated as available."}</p>
+        <Button onClick={() => setConfirming("coreBankingDown")}>
+          {data.coreBankingDown ? "Turn off" : "Turn on"}
+        </Button>
+      </Card>
+      <Card>
         <h2>Delegated authority</h2>
         <p>
           An approver may decide up to {formatPeso(data.approverAmountLimit)}, grades {data.approverGrades.join("–")}. Above this, route to credit committee.
@@ -125,6 +136,15 @@ export default function DecisioningControlsPage() {
         okLabel={data.bureauDown ? "Turn off" : "Turn on"}
         danger={!data.bureauDown}
         onConfirm={() => toggle("bureauDown")}
+      />
+      <ConfirmDialog
+        open={confirming === "coreBankingDown"}
+        onOpenChange={(open) => setConfirming(open ? "coreBankingDown" : null)}
+        title={`${data.coreBankingDown ? "Turn off" : "Turn on"} the core-banking simulated-failure flag?`}
+        description={data.coreBankingDown ? "Core banking is treated as available again." : "Every booking check attempted afterward fails with a recorded reason, until this is turned off again."}
+        okLabel={data.coreBankingDown ? "Turn off" : "Turn on"}
+        danger={!data.coreBankingDown}
+        onConfirm={() => toggle("coreBankingDown")}
       />
       <ConfirmDialog
         open={confirming === "authority"}

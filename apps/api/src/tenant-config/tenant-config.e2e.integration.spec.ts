@@ -68,9 +68,14 @@ describe('Tenant config role enforcement (e2e)', () => {
       .get('/tenant-config')
       .set('Authorization', `Bearer ${sessionFor('admin')}`);
     expect(res.status).toBe(200);
-    const body = res.body as { killSwitch: boolean; bureauDown: boolean };
+    const body = res.body as {
+      killSwitch: boolean;
+      bureauDown: boolean;
+      coreBankingDown: boolean;
+    };
     expect(typeof body.killSwitch).toBe('boolean');
     expect(typeof body.bureauDown).toBe('boolean');
+    expect(typeof body.coreBankingDown).toBe('boolean');
   });
 
   it.each(['approver', 'risk', 'compliance'])(

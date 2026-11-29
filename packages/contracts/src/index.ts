@@ -489,6 +489,7 @@ export type AnalyzeBankStatementResponse = z.infer<typeof analyzeBankStatementRe
 export const tenantConfigResponseSchema = z.object({
   killSwitch: z.boolean(),
   bureauDown: z.boolean(),
+  coreBankingDown: z.boolean(),
   approverAmountLimit: z.number().int().positive(),
   approverGrades: z.array(gradeSchema).min(1),
 })
@@ -497,10 +498,30 @@ export type TenantConfigResponse = z.infer<typeof tenantConfigResponseSchema>
 export const updateTenantConfigRequestSchema = z.object({
   killSwitch: z.boolean().optional(),
   bureauDown: z.boolean().optional(),
+  coreBankingDown: z.boolean().optional(),
   approverAmountLimit: z.number().int().positive().optional(),
   approverGrades: z.array(gradeSchema).min(1).optional(),
 })
 export type UpdateTenantConfigRequest = z.infer<typeof updateTenantConfigRequestSchema>
+
+/** BKG-2: submits a `Booking`-stage application for booking (`ops` role). */
+export const submitBookingRequestSchema = z.object({
+  idempotencyKey: z.string().min(1),
+})
+export type SubmitBookingRequest = z.infer<typeof submitBookingRequestSchema>
+
+export const submitBookingResponseSchema = z.union([
+  z.object({ ok: z.literal(true), stage: z.literal("Pending checker") }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type SubmitBookingResponse = z.infer<typeof submitBookingResponseSchema>
+
+/** BKG-2: a different user (`opssup` role) checks a submitted booking. */
+export const checkBookingResponseSchema = z.union([
+  z.object({ ok: z.literal(true), stage: z.literal("Disbursed"), loanNo: z.string().min(1) }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type CheckBookingResponse = z.infer<typeof checkBookingResponseSchema>
 
 /** A real, read-only view of the approver's current delegated authority - see `configurable-approval-matrix`. */
 export const approvalAuthorityResponseSchema = z.object({

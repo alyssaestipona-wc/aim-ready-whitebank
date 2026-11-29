@@ -6,7 +6,13 @@ import DecisioningControlsPage from "@/app/(console)/decisioning-controls/page"
 
 import { renderWithToasts, setup } from "./helpers"
 
-const BASE = { killSwitch: false, bureauDown: false, approverAmountLimit: 100_000_000, approverGrades: ["A", "B", "C"] }
+const BASE = {
+  killSwitch: false,
+  bureauDown: false,
+  coreBankingDown: false,
+  approverAmountLimit: 100_000_000,
+  approverGrades: ["A", "B", "C"],
+}
 
 function mockFetchOnce(status: number, body: unknown) {
   vi.mocked(fetch).mockImplementationOnce(
@@ -60,13 +66,35 @@ describe("decisioning controls", () => {
     setup("admin", "/decisioning-controls")
     mockFetchOnce(200, BASE)
     renderWithToasts(<DecisioningControlsPage />)
-    await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn on" })).toHaveLength(2))
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn on" })).toHaveLength(3))
     await userEvent.click(screen.getAllByRole("button", { name: "Turn on" })[1]!)
     const dialog = await screen.findByRole("dialog")
 
     mockFetchOnce(200, { ...BASE, bureauDown: true })
     await userEvent.click(within(dialog).getByRole("button", { name: "Turn on" }))
     await waitFor(() => expect(screen.getByText(/routed to manual review as a bureau outage/)).toBeInTheDocument())
+  })
+
+  it("shows the current core-banking simulated-failure state", async () => {
+    setup("admin", "/decisioning-controls")
+    mockFetchOnce(200, BASE)
+    renderWithToasts(<DecisioningControlsPage />)
+    await waitFor(() => expect(screen.getByText(/Off — core banking is treated as available/)).toBeInTheDocument())
+  })
+
+  it("toggles the core-banking simulated-failure flag independently, once confirmed", async () => {
+    setup("admin", "/decisioning-controls")
+    mockFetchOnce(200, BASE)
+    renderWithToasts(<DecisioningControlsPage />)
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Turn on" })).toHaveLength(3))
+    await userEvent.click(screen.getAllByRole("button", { name: "Turn on" })[2]!)
+    const dialog = await screen.findByRole("dialog")
+
+    mockFetchOnce(200, { ...BASE, coreBankingDown: true })
+    await userEvent.click(within(dialog).getByRole("button", { name: "Turn on" }))
+    await waitFor(() =>
+      expect(screen.getByText(/every booking check fails with a simulated core-banking outage/)).toBeInTheDocument(),
+    )
   })
 
   it("leaves the flag unchanged when the toggle is cancelled", async () => {

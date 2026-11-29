@@ -36,12 +36,14 @@ import { BorrowerProfileEntity } from './borrower-profile.entity';
 import {
   ApplicationEntity,
   type ApplicationStage,
+  type BookingState,
   type DocumentItem,
   type Recommendation,
 } from './application.entity';
 import { ConsentEntity, type ConsentKind } from './consent.entity';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
+import { CoreBankingService } from '../core-banking/core-banking.service';
 import { UserEntity } from '../users/user.entity';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import type { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
@@ -51,6 +53,7 @@ import type { RequestInfoDto } from './dto/request-info.dto';
 import type { RecommendApplicationDto } from './dto/recommend-application.dto';
 import type { AcceptOfferDto } from './dto/accept-offer.dto';
 import type { SignDocumentsDto } from './dto/sign-documents.dto';
+import type { SubmitBookingDto } from './dto/submit-booking.dto';
 import {
   PRODUCTS,
   POLICY,
@@ -68,10 +71,13 @@ import {
 
 const TERMS_VERSION = 'v3.2';
 /**
- * `Documentation`/`Booking` are included so `create()`'s duplicate-open-
- * application check still treats an application mid-closing as open (a
- * borrower can't start a second application for the same product while an
- * earlier one hasn't reached a terminal stage yet).
+ * `Documentation`/`Booking`/`Pending checker` are included so `create()`'s
+ * duplicate-open-application check still treats an application mid-closing
+ * or mid-booking as open (a borrower can't start a second application for
+ * the same product while an earlier one hasn't reached a terminal stage
+ * yet). This is an allowlist, not a terminal-stage denylist - a new open
+ * stage must be added here explicitly (see `real-booking-and-disbursement`'s
+ * design.md: the proposal-verifier caught this exact gap once already).
  */
 const OPEN_STAGES: ApplicationStage[] = [
   'Review',
@@ -80,6 +86,7 @@ const OPEN_STAGES: ApplicationStage[] = [
   'Offer',
   'Documentation',
   'Booking',
+  'Pending checker',
 ];
 const CLOSING_SIGNATURE_ITEM_IDS = ['loan-agreement', 'promissory-note'];
 const POSTGRES_UNIQUE_VIOLATION = '23505';
@@ -222,6 +229,13 @@ export type AcceptOfferResult =
 
 export type SignClosingDocumentsResult =
   | { ok: true; stage: 'Booking'; checklist: DocumentChecklistItem[] }
+  | { ok: false; error: string };
+
+export type SubmitBookingResult =
+  { ok: true; stage: 'Pending checker' } | { ok: false; error: string };
+
+export type CheckBookingResult =
+  | { ok: true; stage: 'Disbursed'; loanNo: string }
   | { ok: false; error: string };
 
 export type UploadDocumentResult =
@@ -386,6 +400,7 @@ export class ApplicationsService {
     private readonly dataSource: DataSource,
     private readonly tenantConfig: TenantConfigService,
     private readonly auditLog: AuditLogService,
+    private readonly coreBanking: CoreBankingService,
   ) {}
 
   async create(
@@ -2249,5 +2264,221 @@ export class ApplicationsService {
       };
     }
     return { ok: true };
+  }
+
+  /**
+   * An `ops`-role user submits a `Booking`-stage application for booking
+   * (BKG-2). The pre-booking checklist (approvals complete, closing
+   * documents fully signed) is not re-checked here as a separate step - it
+   * is already exactly what reaching `Booking` stage means (only
+   * `decide()`'s approve path and `signClosingDocuments()`'s all-signed
+   * path ever produce it), so the conditional `WHERE stage = 'Booking'`
+   * guard below *is* the checklist gate, not a shortcut around it.
+   */
+  async submitBooking(
+    user: SessionUser,
+    applicationId: string,
+    dto: SubmitBookingDto,
+  ): Promise<SubmitBookingResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Booking submission failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+
+    // Resubmission with the same idempotency key is a no-op success, not a
+    // second write (BKG-3).
+    if (
+      application.stage === 'Pending checker' &&
+      application.booking?.idempotencyKey === dto.idempotencyKey
+    ) {
+      return { ok: true, stage: 'Pending checker' };
+    }
+    if (application.stage !== 'Booking') {
+      return { ok: false, error: 'Application is not ready for booking.' };
+    }
+
+    const booking: BookingState = {
+      idempotencyKey: dto.idempotencyKey,
+      submittedBy: user.sub,
+      submittedAt: new Date().toISOString(),
+      lastFailureReason: null,
+    };
+    const result = await this.applications
+      .createQueryBuilder()
+      .update(ApplicationEntity)
+      .set({ stage: 'Pending checker', booking, stageEnteredAt: new Date() })
+      .where('id = :id AND stage = :stage', {
+        id: applicationId,
+        stage: 'Booking',
+      })
+      .execute();
+    if (result.affected !== 1) {
+      return { ok: false, error: 'Application is not ready for booking.' };
+    }
+
+    try {
+      await this.auditLog.record({
+        tenantId: user.tenantId,
+        action: 'booking_submitted',
+        actorId: user.sub,
+        actorEmail: user.email ?? 'unknown',
+        actorRole: user.role ?? 'unknown',
+        reason: 'maker_checker_booking',
+        detail: { applicationId },
+      });
+    } catch (err) {
+      this.logger.error('Audit log write failed', err as Error);
+    }
+
+    return { ok: true, stage: 'Pending checker' };
+  }
+
+  /**
+   * A different `opssup`-role user checks a `Pending checker` application
+   * (BKG-2). Refuses the original submitter acting as their own checker,
+   * same segregation-of-duties shape as `decide()`'s self-approval refusal.
+   * On success, creates the loan account via the core-banking adapter and
+   * advances to `Disbursed`. On a simulated core-banking failure, records
+   * the reason and reverts to `Booking` - the minimal exceptions-queue
+   * behavior (BKG-4): a failed booking is simply eligible for resubmission,
+   * not stuck in a dead-end state.
+   */
+  async checkBooking(
+    user: SessionUser,
+    applicationId: string,
+  ): Promise<CheckBookingResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Booking check failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    if (application.stage !== 'Pending checker' || !application.booking) {
+      return { ok: false, error: 'No booking is awaiting a check.' };
+    }
+    if (application.booking.submittedBy === user.sub) {
+      try {
+        await this.auditLog.record({
+          tenantId: user.tenantId,
+          action: 'self_check_blocked',
+          actorId: user.sub,
+          actorEmail: user.email ?? 'unknown',
+          actorRole: user.role ?? 'unknown',
+          reason: 'segregation_of_duties',
+          detail: { applicationId },
+        });
+      } catch (err) {
+        this.logger.error('Audit log write failed', err as Error);
+      }
+      return {
+        ok: false,
+        error: 'You submitted this booking. A different user must check it.',
+      };
+    }
+
+    const grade = application.decision.grade;
+    if (!grade) {
+      return { ok: false, error: 'Application has no approved terms yet.' };
+    }
+    // A counter-offer's approved terms live only on `recommendation` (same
+    // reasoning as `disclosureForBorrower()`); a straight auto-approve never
+    // sets `recommendation` at all, so the application's own original
+    // amount/tenor ARE the approved terms in that case.
+    const principal = application.recommendation?.amount ?? application.amount;
+    const tenor = application.recommendation?.tenor ?? application.tenor;
+
+    const created = await this.coreBanking.createAccount({
+      tenantId: user.tenantId,
+      applicationId: application.id,
+      borrowerId: application.borrowerId,
+      principal,
+      tenor,
+      grade,
+    });
+
+    if (!created.ok) {
+      const booking: BookingState = {
+        ...application.booking,
+        lastFailureReason: created.reason,
+      };
+      await this.applications
+        .createQueryBuilder()
+        .update(ApplicationEntity)
+        .set({ stage: 'Booking', booking, stageEnteredAt: new Date() })
+        .where('id = :id AND stage = :stage', {
+          id: applicationId,
+          stage: 'Pending checker',
+        })
+        .execute();
+      try {
+        await this.auditLog.record({
+          tenantId: user.tenantId,
+          action: 'booking_check_failed',
+          actorId: user.sub,
+          actorEmail: user.email ?? 'unknown',
+          actorRole: user.role ?? 'unknown',
+          reason: created.reason,
+          detail: { applicationId },
+        });
+      } catch (err) {
+        this.logger.error('Audit log write failed', err as Error);
+      }
+      return { ok: false, error: created.reason };
+    }
+
+    const result = await this.applications
+      .createQueryBuilder()
+      .update(ApplicationEntity)
+      .set({ stage: 'Disbursed', stageEnteredAt: new Date() })
+      .where('id = :id AND stage = :stage', {
+        id: applicationId,
+        stage: 'Pending checker',
+      })
+      .execute();
+    if (result.affected !== 1) {
+      return {
+        ok: false,
+        error:
+          'This application changed in the meantime. Reload and try again.',
+      };
+    }
+
+    try {
+      await this.auditLog.record({
+        tenantId: user.tenantId,
+        action: 'booking_checked',
+        actorId: user.sub,
+        actorEmail: user.email ?? 'unknown',
+        actorRole: user.role ?? 'unknown',
+        reason: 'maker_checker_booking',
+        detail: { applicationId, loanNo: created.account.loanNo },
+      });
+    } catch (err) {
+      this.logger.error('Audit log write failed', err as Error);
+    }
+
+    return { ok: true, stage: 'Disbursed', loanNo: created.account.loanNo };
   }
 }

@@ -3,6 +3,7 @@ import {
   analyzeBankStatementResponseSchema,
   approvalsSummarySchema,
   approvePreviewResponseSchema,
+  checkBookingResponseSchema,
   consentRecordsResponseSchema,
   createApplicationResponseSchema,
   createBranchApplicationRequestSchema,
@@ -18,6 +19,8 @@ import {
   segregationOfDutiesResponseSchema,
   staffApplicationDetailSchema,
   staffApplicationListResponseSchema,
+  submitBookingRequestSchema,
+  submitBookingResponseSchema,
   uploadDocumentRequestSchema,
   uploadDocumentResponseSchema,
   verifyDocumentResponseSchema,
@@ -25,6 +28,7 @@ import {
   type AnalyzeBankStatementResponse,
   type ApprovalsSummaryResponse,
   type ApprovePreviewResponse,
+  type CheckBookingResponse,
   type ConsentRecordsResponse,
   type CreateApplicationResponse,
   type CreateBranchApplicationRequest,
@@ -40,6 +44,8 @@ import {
   type SegregationOfDutiesResponse,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
+  type SubmitBookingRequest,
+  type SubmitBookingResponse,
   type UploadDocumentRequest,
   type UploadDocumentResponse,
   type VerifyDocumentResponse,
@@ -431,6 +437,54 @@ export async function submitBranchApplication(
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = createApplicationResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: parsed.data }
+}
+
+export async function submitBooking(
+  id: string,
+  dto: SubmitBookingRequest,
+): Promise<Result<SubmitBookingResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+  const requestParsed = submitBookingRequestSchema.safeParse(dto)
+  if (!requestParsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/submit-booking`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify(requestParsed.data),
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = submitBookingResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: parsed.data }
+}
+
+export async function checkBooking(id: string): Promise<Result<CheckBookingResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/check-booking`, {
+      method: "PATCH",
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = checkBookingResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
   return { ok: true, data: parsed.data }

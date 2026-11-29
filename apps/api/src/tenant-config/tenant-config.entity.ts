@@ -17,6 +17,10 @@ export class TenantConfigEntity {
   @Column({ name: 'bureau_down', default: false })
   bureauDown!: boolean;
 
+  /** Simulated core-banking outage, same role for booking as `bureauDown` plays for decisioning. See `real-booking-and-disbursement`. */
+  @Column({ name: 'core_banking_down', default: false })
+  coreBankingDown!: boolean;
+
   /** Integer centavos. The approver's delegated amount limit - see `configurable-approval-matrix`. */
   @Column({ name: 'approver_amount_limit', type: 'integer' })
   approverAmountLimit!: number;

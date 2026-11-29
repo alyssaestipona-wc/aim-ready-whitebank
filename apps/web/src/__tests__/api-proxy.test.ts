@@ -80,7 +80,8 @@ describe("api/proxy/[...path]", () => {
     const [url, init] = vi.mocked(fetch).mock.calls.at(-1) as [string, RequestInit]
     expect(url).toContain("/applications/app-1/accept-offer")
     expect(init.method).toBe("PATCH")
-    expect(JSON.parse(String(init.body))).toEqual({ acknowledged: true })
+    // The body now travels as a real ArrayBuffer (binary-safe for multipart uploads too), not a string.
+    expect(JSON.parse(Buffer.from(init.body as ArrayBuffer).toString("utf8"))).toEqual({ acknowledged: true })
   })
 
   it("relays apps/api's own error status and body unchanged", async () => {

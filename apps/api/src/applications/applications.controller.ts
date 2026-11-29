@@ -1,4 +1,5 @@
 import {
+  BadRequestException,
   Body,
   Controller,
   Get,
@@ -8,7 +9,15 @@ import {
   Post,
   Query,
   Req,
+  Res,
+  UploadedFile,
+  UseInterceptors,
 } from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { memoryStorage } from 'multer';
+import type { Response } from 'express';
+
+import { DOCUMENT_SIZE_LIMIT_MB } from './policy';
 
 import type { Disclosure } from '@aim-ready/core';
 import type { CreateApplicationResponse } from '@aim-ready/contracts';
@@ -378,17 +387,57 @@ export class ApplicationsController {
   @Post(':id/documents')
   @Roles('officer')
   @HttpCode(200)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: DOCUMENT_SIZE_LIMIT_MB * 1024 * 1024 },
+    }),
+  )
   uploadDocument(
     @Req() req: RequestWithSession,
     @Param('id') id: string,
     @Body() dto: UploadDocumentDto,
+    @UploadedFile() file?: Express.Multer.File,
   ): Promise<UploadDocumentResult> {
+    if (!file) throw new BadRequestException('No file was uploaded.');
     const user = req.user!;
     return this.applications.uploadDocument(
       { sub: user.sub, tenantId: user.tenantId },
       id,
-      dto,
+      {
+        itemId: dto.itemId,
+        fileName: file.originalname,
+        sizeBytes: file.size,
+        mimeType: file.mimetype,
+        buffer: file.buffer,
+      },
     );
+  }
+
+  /**
+   * Shared download for a checklist item's real stored file - staff in
+   * the application's tenant, or the borrower who owns it (checked inside
+   * `downloadDocument()`, since this one route serves both audiences).
+   */
+  @Get(':id/documents/:itemId/file')
+  async downloadDocument(
+    @Req() req: RequestWithSession,
+    @Res() res: Response,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+  ): Promise<void> {
+    const user = req.user!;
+    const file = await this.applications.downloadDocument(
+      { sub: user.sub, tenantId: user.tenantId, role: user.role },
+      id,
+      itemId,
+    );
+    res.setHeader('Content-Type', file.mimeType);
+    res.setHeader(
+      'Content-Disposition',
+      `attachment; filename="${encodeURIComponent(file.fileName)}"`,
+    );
+    res.send(file.buffer);
   }
 
   @Patch(':id/documents/:itemId/verify')
@@ -410,16 +459,29 @@ export class ApplicationsController {
   @Post(':id/analyze-bank-statement')
   @Roles('officer')
   @HttpCode(200)
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: DOCUMENT_SIZE_LIMIT_MB * 1024 * 1024 },
+    }),
+  )
   analyzeBankStatement(
     @Req() req: RequestWithSession,
     @Param('id') id: string,
-    @Body() dto: AnalyzeBankStatementDto,
+    @Body() _dto: AnalyzeBankStatementDto,
+    @UploadedFile() file?: Express.Multer.File,
   ): Promise<AnalyzeBankStatementResult> {
+    if (!file) throw new BadRequestException('No file was uploaded.');
     const user = req.user!;
     return this.applications.analyzeBankStatement(
       { sub: user.sub, tenantId: user.tenantId },
       id,
-      dto,
+      {
+        fileName: file.originalname,
+        sizeBytes: file.size,
+        mimeType: file.mimetype,
+        buffer: file.buffer,
+      },
     );
   }
 

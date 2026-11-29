@@ -370,6 +370,8 @@ export const documentChecklistItemSchema = z.object({
   itemId: z.string().min(1),
   label: z.string().min(1),
   status: z.enum(['Missing', 'Received', 'Verified', 'Sent for signature', 'Signed', 'Acknowledged']),
+  /** Whether this item's real file bytes are stored and can be fetched from `GET /applications/:id/documents/:itemId/file`. */
+  downloadable: z.boolean(),
 })
 export type DocumentChecklistItem = z.infer<typeof documentChecklistItemSchema>
 
@@ -584,14 +586,6 @@ export type ConsentRecord = z.infer<typeof consentRecordSchema>
 export const consentRecordsResponseSchema = z.array(consentRecordSchema)
 export type ConsentRecordsResponse = z.infer<typeof consentRecordsResponseSchema>
 
-export const uploadDocumentRequestSchema = z.object({
-  itemId: z.string().min(1),
-  fileName: z.string().min(1),
-  sizeBytes: z.number().int().positive(),
-  mimeType: z.string().min(1),
-})
-export type UploadDocumentRequest = z.infer<typeof uploadDocumentRequestSchema>
-
 export const uploadDocumentResponseSchema = z.union([
   z.object({ ok: z.literal(true), checklist: z.array(documentChecklistItemSchema) }),
   z.object({ ok: z.literal(false), error: z.string().min(1) }),
@@ -630,13 +624,6 @@ export const signDocumentsResponseSchema = z.union([
 export type SignDocumentsResponse = z.infer<typeof signDocumentsResponseSchema>
 
 const gradeSchema = z.enum(["A", "B", "C", "D", "E"])
-
-export const analyzeBankStatementRequestSchema = z.object({
-  fileName: z.string().min(1),
-  sizeBytes: z.number().int().positive(),
-  mimeType: z.string().min(1),
-})
-export type AnalyzeBankStatementRequest = z.infer<typeof analyzeBankStatementRequestSchema>
 
 export const analyzeBankStatementResponseSchema = z.union([
   z.object({ ok: z.literal(true), analysis: bankStatementAnalysisSchema }),

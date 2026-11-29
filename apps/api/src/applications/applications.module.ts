@@ -8,6 +8,9 @@ import { BorrowerProfileEntity } from './borrower-profile.entity';
 import { ApplicationsController } from './applications.controller';
 import { CalculatorController } from './calculator.controller';
 import { ApplicationsService } from './applications.service';
+import { DocumentStorageService } from './document-storage.service';
+import { DocumentTemplateService } from './document-template.service';
+import { DocumentSigningService } from './document-signing.service';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { TenantConfigModule } from '../tenant-config/tenant-config.module';
 import { CoreBankingModule } from '../core-banking/core-banking.module';
@@ -27,6 +30,11 @@ import { UserEntity } from '../users/user.entity';
     CoreBankingModule,
   ],
   controllers: [ApplicationsController, CalculatorController],
-  providers: [ApplicationsService],
+  providers: [
+    ApplicationsService,
+    DocumentStorageService,
+    DocumentTemplateService,
+    DocumentSigningService,
+  ],
 })
 export class ApplicationsModule {}

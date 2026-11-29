@@ -62,8 +62,8 @@ const DETAIL = {
     { at: "2026-11-28T06:00:00.000Z", what: "Application submitted", who: "borrower-1" },
   ],
   documents: [
-    { itemId: "gov-id", label: "Government ID", status: "Missing" },
-    { itemId: "income-proof", label: "Payslip", status: "Missing" },
+    { itemId: "gov-id", label: "Government ID", status: "Missing", downloadable: false },
+    { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
   ],
   bankStatementAnalysis: null,
   borrowerProfile: null,
@@ -546,8 +546,8 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Received" },
-        { itemId: "income-proof", label: "Payslip", status: "Verified" },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
+        { itemId: "income-proof", label: "Payslip", status: "Verified", downloadable: true },
       ],
     })
     renderWithToasts(<LiveApplicationDetailPage />)
@@ -561,11 +561,11 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Missing" },
-        { itemId: "income-proof", label: "Payslip", status: "Missing" },
-        { itemId: "disclosure-statement", label: "Disclosure statement", status: "Acknowledged" },
-        { itemId: "loan-agreement", label: "Loan agreement", status: "Sent for signature" },
-        { itemId: "promissory-note", label: "Promissory note", status: "Signed" },
+        { itemId: "gov-id", label: "Government ID", status: "Missing", downloadable: false },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
+        { itemId: "disclosure-statement", label: "Disclosure statement", status: "Acknowledged", downloadable: true },
+        { itemId: "loan-agreement", label: "Loan agreement", status: "Sent for signature", downloadable: true },
+        { itemId: "promissory-note", label: "Promissory note", status: "Signed", downloadable: true },
       ],
     })
     renderWithToasts(<LiveApplicationDetailPage />)
@@ -587,15 +587,15 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ok: true,
       checklist: [
-        { itemId: "gov-id", label: "Government ID", status: "Received" },
-        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
       ],
     })
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Received" },
-        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
       ],
     })
     await userEvent.click(screen.getByRole("button", { name: "Upload" }))
@@ -631,8 +631,8 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Received" },
-        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
       ],
     })
     renderWithToasts(<LiveApplicationDetailPage />)
@@ -641,15 +641,15 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ok: true,
       checklist: [
-        { itemId: "gov-id", label: "Government ID", status: "Verified" },
-        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+        { itemId: "gov-id", label: "Government ID", status: "Verified", downloadable: true },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
       ],
     })
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Verified" },
-        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+        { itemId: "gov-id", label: "Government ID", status: "Verified", downloadable: true },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
       ],
     })
     await userEvent.click(screen.getByRole("button", { name: "Verify" }))
@@ -661,8 +661,8 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Received" },
-        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
       ],
     })
     renderWithToasts(<LiveApplicationDetailPage />)

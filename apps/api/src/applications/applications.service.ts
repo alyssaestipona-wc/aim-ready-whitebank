@@ -58,6 +58,12 @@ import {
   type Transaction,
 } from '../core-banking/core-banking.service';
 import { UserEntity } from '../users/user.entity';
+import { DocumentStorageService } from './document-storage.service';
+import {
+  DocumentTemplateService,
+  type ClosingDocumentInput,
+} from './document-template.service';
+import { DocumentSigningService } from './document-signing.service';
 import type { CreateApplicationDto } from './dto/create-application.dto';
 import type { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
 import type { ListApplicationsDto } from './dto/list-applications.dto';
@@ -278,6 +284,8 @@ export type DocumentChecklistItem = {
     | 'Sent for signature'
     | 'Signed'
     | 'Acknowledged';
+  /** Whether this item's real file bytes are stored and can be fetched via `downloadDocument()`. */
+  downloadable: boolean;
 };
 
 export type AcceptOfferResult =
@@ -536,6 +544,9 @@ export class ApplicationsService {
     private readonly tenantConfig: TenantConfigService,
     private readonly auditLog: AuditLogService,
     private readonly coreBanking: CoreBankingService,
+    private readonly documentStorage: DocumentStorageService,
+    private readonly documentTemplates: DocumentTemplateService,
+    private readonly documentSigning: DocumentSigningService,
   ) {}
 
   async create(
@@ -1235,6 +1246,7 @@ export class ApplicationsService {
           itemId: item.itemId,
           label: item.label,
           status: found ? found.status : 'Missing',
+          downloadable: found?.storageKey != null,
         };
       },
     );
@@ -1246,6 +1258,7 @@ export class ApplicationsService {
           itemId: item.itemId,
           label: item.label,
           status: found.status,
+          downloadable: found.storageKey != null,
         });
       }
     }
@@ -1696,9 +1709,11 @@ export class ApplicationsService {
 
   /**
    * An officer uploads a document for one of the application's own
-   * checklist items (metadata only - see design.md of `document-checklist`
-   * for why no real file bytes are stored). Validates type/size before
-   * running the simulated scan and marking the item Received.
+   * checklist items. The real file bytes are stored
+   * (`DocumentStorageService`) - see design.md of
+   * `real-document-generation-and-storage`. Validates type/size against
+   * the real uploaded file before running the simulated scan and marking
+   * the item Received.
    */
   async uploadDocument(
     user: SessionUser,
@@ -1708,6 +1723,7 @@ export class ApplicationsService {
       fileName: string;
       sizeBytes: number;
       mimeType: string;
+      buffer: Buffer;
     },
   ): Promise<UploadDocumentResult> {
     if (!UUID_RE.test(applicationId)) throw new NotFoundException();
@@ -1766,6 +1782,7 @@ export class ApplicationsService {
     // eKYC, AML) is a simulated provider behind the same kind of call;
     // this one always resolves clean, synchronously, since no real scanner
     // is wired up yet (see design.md).
+    const storageKey = await this.documentStorage.save(dto.buffer);
     const uploaded: DocumentItem = {
       itemId: item.itemId,
       label: item.label,
@@ -1775,7 +1792,11 @@ export class ApplicationsService {
       mimeType: dto.mimeType,
       uploadedAt: new Date().toISOString(),
       verifiedAt: null,
+      storageKey,
     };
+    const superseded = (application.documents ?? []).find(
+      (d) => d.itemId === item.itemId,
+    );
     const existing = (application.documents ?? []).filter(
       (d) => d.itemId !== item.itemId,
     );
@@ -1786,11 +1807,20 @@ export class ApplicationsService {
       documents,
     );
     if (!written) {
+      // The new file was already saved, but no checklist item now points to
+      // it - remove it rather than leaking it, same as a superseded
+      // re-upload below.
+      await this.documentStorage.delete(storageKey);
       return {
         ok: false,
         error:
           'This application’s documents changed in the meantime. Reload and try again.',
       };
+    }
+    // Only delete the superseded file once its replacement is durably
+    // referenced - never before the write that stops pointing at it.
+    if (superseded?.storageKey) {
+      await this.documentStorage.delete(superseded.storageKey);
     }
     return {
       ok: true,
@@ -1899,6 +1929,59 @@ export class ApplicationsService {
   }
 
   /**
+   * Streams a checklist item's real stored file back to an authorized
+   * viewer: a staff member in the application's own tenant, or the
+   * borrower who owns it - the one route in this file genuinely shared
+   * between both audiences (officers download intake docs, borrowers
+   * download their own closing docs). `itemId === BANK_STATEMENT_ITEM_ID`
+   * is a special case reading the separate `bankStatementStorageKey`
+   * column, not the `documents` checklist array. See design.md of
+   * `real-document-generation-and-storage`.
+   */
+  async downloadDocument(
+    user: SessionUser,
+    applicationId: string,
+    itemId: string,
+  ): Promise<{ buffer: Buffer; fileName: string; mimeType: string }> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Document download failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    const isOwner = application.borrowerId === user.sub;
+    const isStaff = user.role !== undefined && user.role !== 'borrower';
+    if (!isOwner && !isStaff) throw new NotFoundException();
+
+    if (itemId === BANK_STATEMENT_ITEM_ID) {
+      if (!application.bankStatementStorageKey) throw new NotFoundException();
+      const buffer = await this.documentStorage.read(
+        application.bankStatementStorageKey,
+      );
+      return {
+        buffer,
+        fileName: 'bank-statement.pdf',
+        mimeType: 'application/pdf',
+      };
+    }
+
+    const item = (application.documents ?? []).find((d) => d.itemId === itemId);
+    if (!item || !item.storageKey) throw new NotFoundException();
+    const buffer = await this.documentStorage.read(item.storageKey);
+    return { buffer, fileName: item.fileName, mimeType: item.mimeType };
+  }
+
+  /**
    * An officer uploads a bank statement against the active `ri1` info
    * request and receives a simulated income/obligation analysis (DEC-3).
    * Distinct from `uploadDocument()`: that method is keyed to the fixed
@@ -1912,7 +1995,12 @@ export class ApplicationsService {
   async analyzeBankStatement(
     user: SessionUser,
     applicationId: string,
-    dto: { fileName: string; sizeBytes: number; mimeType: string },
+    dto: {
+      fileName: string;
+      sizeBytes: number;
+      mimeType: string;
+      buffer: Buffer;
+    },
   ): Promise<AnalyzeBankStatementResult> {
     if (!UUID_RE.test(applicationId)) throw new NotFoundException();
     let application: ApplicationEntity | null;
@@ -1960,10 +2048,12 @@ export class ApplicationsService {
       application.obligations,
       application.amount,
     );
+    const storageKey = await this.documentStorage.save(dto.buffer);
     const written = await this.writeBankStatementAnalysis(
       applicationId,
       application.bankStatementAnalysis,
       analysis,
+      storageKey,
     );
     if (!written) {
       return {
@@ -1980,11 +2070,12 @@ export class ApplicationsService {
     applicationId: string,
     prev: BankStatementAnalysis | null,
     next: BankStatementAnalysis,
+    storageKey: string,
   ): Promise<boolean> {
     const qb = this.applications
       .createQueryBuilder()
       .update(ApplicationEntity)
-      .set({ bankStatementAnalysis: next })
+      .set({ bankStatementAnalysis: next, bankStatementStorageKey: storageKey })
       .where('id = :id', { id: applicationId });
     if (prev === null) {
       qb.andWhere('bank_statement_analysis IS NULL');
@@ -2030,17 +2121,24 @@ export class ApplicationsService {
     ) {
       throw new NotFoundException();
     }
-    const recommendation = application.recommendation;
-    if (application.stage !== 'Offer' || !recommendation) {
+    if (application.stage !== 'Offer') {
       throw new BadRequestException('Application has no approved terms yet.');
     }
     const grade = application.decision.grade;
     if (!grade) {
       throw new BadRequestException('Application has no approved terms yet.');
     }
+    // A straight-through auto-approve (DEC-1) never goes through an
+    // officer's `recommend()` - `application.recommendation` is `null` and
+    // the applicant's own originally-requested amount/tenor ARE the
+    // approved terms (nothing adjusted them). Same fallback `acceptOffer()`
+    // uses; an auto-approved application reaches `Offer` this way in
+    // practice, so this isn't a theoretical case.
+    const amount = application.recommendation?.amount ?? application.amount;
+    const tenor = application.recommendation?.tenor ?? application.tenor;
     return disclosure({
-      principal: recommendation.amount,
-      months: recommendation.tenor,
+      principal: amount,
+      months: tenor,
       monthlyAddOnRatePct: GRADE_RATE[grade],
       feeRate:
         PRODUCTS[application.productCode as keyof typeof PRODUCTS].feeRate,
@@ -2129,6 +2227,7 @@ export class ApplicationsService {
     if (!UUID_RE.test(applicationId)) throw new NotFoundException();
     let application: ApplicationEntity | null;
     let profile: BorrowerProfileEntity | null;
+    let borrower: UserEntity | null;
     try {
       application = await this.applications.findOne({
         where: { id: applicationId },
@@ -2136,6 +2235,11 @@ export class ApplicationsService {
       profile = application
         ? await this.profiles.findOne({
             where: { userId: application.borrowerId, tenantId: user.tenantId },
+          })
+        : null;
+      borrower = application
+        ? await this.users.findOne({
+            where: { id: application.borrowerId, tenantId: user.tenantId },
           })
         : null;
     } catch (err) {
@@ -2150,6 +2254,7 @@ export class ApplicationsService {
     // borrower enumerating valid ids within their tenant.
     if (
       !application ||
+      !borrower ||
       application.tenantId !== user.tenantId ||
       application.borrowerId !== user.sub
     ) {
@@ -2164,21 +2269,85 @@ export class ApplicationsService {
     if (application.stage !== 'Offer') {
       return { ok: false, error: 'No offer right now.' };
     }
+    // A straight-through auto-approve (DEC-1) never goes through an
+    // officer's `recommend()` - `application.recommendation` is `null` and
+    // the applicant's own originally-requested amount/tenor ARE the
+    // approved terms (nothing adjusted them). Only a counter-offer or an
+    // approver-approved recommendation carries its own, possibly
+    // different, amount/tenor - same fallback `disclosureForBorrower()`
+    // uses for the same reason.
+    const amount = application.recommendation?.amount ?? application.amount;
+    const tenor = application.recommendation?.tenor ?? application.tenor;
+    const grade = application.decision.grade;
+    if (!grade) {
+      return { ok: false, error: 'No offer right now.' };
+    }
+    const disclosureFigures = disclosure({
+      principal: amount,
+      months: tenor,
+      monthlyAddOnRatePct: GRADE_RATE[grade],
+      feeRate:
+        PRODUCTS[application.productCode as keyof typeof PRODUCTS].feeRate,
+    });
+    const closingDocInput: ClosingDocumentInput = {
+      borrowerName: borrower.name,
+      productCode: application.productCode,
+      amount,
+      tenor,
+      disclosure: disclosureFigures,
+    };
+    const generated = await this.documentTemplates.generate(closingDocInput);
+    const [
+      disclosureStatementKey,
+      loanAgreementPlaceholder,
+      promissoryNotePlaceholder,
+    ] = await Promise.all([
+      this.documentStorage.save(generated.disclosureStatement),
+      this.documentSigning.addPlaceholder(generated.loanAgreementDoc),
+      this.documentSigning.addPlaceholder(generated.promissoryNoteDoc),
+    ]);
+    const loanAgreementKey = await this.documentStorage.save(
+      loanAgreementPlaceholder,
+    );
+    const promissoryNoteKey = await this.documentStorage.save(
+      promissoryNotePlaceholder,
+    );
+    const generatedFiles: Record<
+      string,
+      { buffer: Buffer; storageKey: string }
+    > = {
+      'disclosure-statement': {
+        buffer: generated.disclosureStatement,
+        storageKey: disclosureStatementKey,
+      },
+      'loan-agreement': {
+        buffer: loanAgreementPlaceholder,
+        storageKey: loanAgreementKey,
+      },
+      'promissory-note': {
+        buffer: promissoryNotePlaceholder,
+        storageKey: promissoryNoteKey,
+      },
+    };
     const now = new Date().toISOString();
     const closingDocuments: DocumentItem[] = requiredClosingDocumentItems().map(
-      (item) => ({
-        itemId: item.itemId,
-        label: item.label,
-        status:
-          item.itemId === 'disclosure-statement'
-            ? 'Acknowledged'
-            : 'Sent for signature',
-        fileName: `${item.label}.pdf`,
-        sizeBytes: 0,
-        mimeType: 'application/pdf',
-        uploadedAt: now,
-        verifiedAt: null,
-      }),
+      (item) => {
+        const file = generatedFiles[item.itemId];
+        return {
+          itemId: item.itemId,
+          label: item.label,
+          status:
+            item.itemId === 'disclosure-statement'
+              ? 'Acknowledged'
+              : 'Sent for signature',
+          fileName: `${item.label}.pdf`,
+          sizeBytes: file?.buffer.byteLength ?? 0,
+          mimeType: 'application/pdf',
+          uploadedAt: now,
+          verifiedAt: null,
+          storageKey: file?.storageKey ?? null,
+        };
+      },
     );
     const existing = (application.documents ?? []).filter(
       (d) => !closingDocuments.some((c) => c.itemId === d.itemId),
@@ -2207,10 +2376,13 @@ export class ApplicationsService {
    * A borrower e-signs every currently pending closing document in one
    * call - ported from the simulated console's own `signDocuments(typedName,
    * agree)`, same validation messages, same "sign every `Sent for
-   * signature` item at once" behavior (not a per-item endpoint). SIMULATED
-   * e-signature: no real signature image or cryptographic signing, just a
-   * real state transition plus the typed name and a timestamp (see
-   * design.md's non-goals).
+   * signature` item at once" behavior (not a per-item endpoint). Applies a
+   * real cryptographic signature (`DocumentSigningService`) to each
+   * pending item's already-stored, placeholder-bearing PDF
+   * (`acceptOffer()` prepared the placeholder at generation time), storing
+   * the signed bytes under a new storage key - the unsigned original is
+   * left in place, untouched, as a "what was presented" vs. "what was
+   * signed" trail. See design.md of `real-document-generation-and-storage`.
    *
    * Once every closing item is signed/acknowledged, this same write also
    * advances `Documentation` -> `Booking` - a single atomic operation, not
@@ -2275,11 +2447,36 @@ export class ApplicationsService {
       };
     }
     const now = new Date().toISOString();
-    const documents = (application.documents ?? []).map((d) =>
-      pending.some((p) => p.itemId === d.itemId)
-        ? { ...d, status: 'Signed' as const, verifiedAt: now }
-        : d,
-    );
+    const signed = new Map<string, { storageKey: string; sizeBytes: number }>();
+    for (const item of pending) {
+      if (!item.storageKey) continue;
+      const unsignedBytes = await this.documentStorage.read(item.storageKey);
+      const signedBytes = await this.documentSigning.sign(
+        unsignedBytes,
+        borrower.name,
+      );
+      const storageKey = await this.documentStorage.save(signedBytes);
+      signed.set(item.itemId, {
+        storageKey,
+        sizeBytes: signedBytes.byteLength,
+      });
+    }
+    const documents = (application.documents ?? []).map((d) => {
+      if (!pending.some((p) => p.itemId === d.itemId)) return d;
+      const s = signed.get(d.itemId);
+      // A pending item with no `storageKey` never gets a real signed file
+      // (the loop above skips it) - never mark it 'Signed' without one.
+      // Not reachable through this service's own code paths today; only a
+      // defensive guard against stale/legacy data.
+      if (!s) return d;
+      return {
+        ...d,
+        status: 'Signed' as const,
+        verifiedAt: now,
+        storageKey: s.storageKey,
+        sizeBytes: s.sizeBytes,
+      };
+    });
     const written = await this.writeDocumentsAndStage(
       applicationId,
       'Documentation',

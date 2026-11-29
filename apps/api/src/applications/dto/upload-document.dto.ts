@@ -1,19 +1,8 @@
-import { IsInt, IsString, Min, MinLength } from 'class-validator';
+import { IsString, MinLength } from 'class-validator';
 
+/** `fileName`/`sizeBytes`/`mimeType` now come from the real uploaded `Express.Multer.File`, never a client-asserted body field. */
 export class UploadDocumentDto {
   @IsString()
   @MinLength(1)
   itemId!: string;
-
-  @IsString()
-  @MinLength(1)
-  fileName!: string;
-
-  @IsInt()
-  @Min(1)
-  sizeBytes!: number;
-
-  @IsString()
-  @MinLength(1)
-  mimeType!: string;
 }

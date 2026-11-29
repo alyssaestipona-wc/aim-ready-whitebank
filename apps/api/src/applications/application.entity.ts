@@ -60,10 +60,17 @@ export type Recommendation = {
  *
  * `'Sent for signature'`/`'Signed'`/`'Acknowledged'` are the closing-document
  * states `acceptOffer()`/`signClosingDocuments()` write (see
- * `requiredClosingDocumentItems()` in `policy.ts`) - these items have no
- * real uploaded file (they are bank-generated, not borrower-uploaded), so
- * `fileName`/`sizeBytes`/`mimeType` are placeholders, not real rendered
- * documents (see design.md's non-goals: no real PDF generation/templating).
+ * `requiredClosingDocumentItems()` in `policy.ts`) - these are real,
+ * bank-generated PDFs (`DocumentTemplateService`), not borrower uploads;
+ * `signClosingDocuments()` additionally applies a real signature to the
+ * loan agreement and promissory note (`DocumentSigningService`).
+ *
+ * `storageKey` points at the real stored file bytes
+ * (`DocumentStorageService`) - `null` only for a row written before this
+ * field existed (`documents` is an untyped jsonb column, so this is a pure
+ * additive application-level change, no migration/backfill - see
+ * design.md of `real-document-generation-and-storage`). Every item this
+ * codebase writes going forward always sets it.
  */
 export type DocumentItem = {
   itemId: string;
@@ -75,6 +82,7 @@ export type DocumentItem = {
   mimeType: string;
   uploadedAt: string;
   verifiedAt: string | null;
+  storageKey: string | null;
 };
 
 @Entity({ name: 'applications' })
@@ -183,6 +191,21 @@ export class ApplicationEntity {
    */
   @Column({ name: 'bank_statement_analysis', type: 'jsonb', nullable: true })
   bankStatementAnalysis!: BankStatementAnalysis | null;
+
+  /**
+   * Points at the real uploaded bank-statement file
+   * (`DocumentStorageService`) - `null` until one is uploaded, or for a
+   * row written before this column existed. Kept separate from
+   * `bankStatementAnalysis` (a `packages/core` pure-function output type)
+   * rather than added to it, so that shared type stays a pure simulation
+   * result with no API-layer storage concern mixed in.
+   */
+  @Column({
+    name: 'bank_statement_storage_key',
+    type: 'varchar',
+    nullable: true,
+  })
+  bankStatementStorageKey!: string | null;
 
   /** `null` until the application is first submitted for booking (BKG-2). */
   @Column({ type: 'jsonb', nullable: true })

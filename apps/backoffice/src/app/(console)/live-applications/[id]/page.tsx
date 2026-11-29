@@ -577,6 +577,7 @@ export default function LiveApplicationDetailPage() {
             <tr>
               <th>Item</th>
               <th>Status</th>
+              <th>File</th>
               {canManageDocuments && <th />}
             </tr>
           </thead>
@@ -596,6 +597,13 @@ export default function LiveApplicationDetailPage() {
                   >
                     {d.status}
                   </Badge>
+                </td>
+                <td>
+                  {d.downloadable && (
+                    <a href={`/api/proxy/applications/${encodeURIComponent(params.id)}/documents/${encodeURIComponent(d.itemId)}/file`}>
+                      Download
+                    </a>
+                  )}
                 </td>
                 {canManageDocuments && (
                   <td>

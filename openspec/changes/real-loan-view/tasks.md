@@ -8,7 +8,7 @@
 
 ## 2. Real loan view on the status screen
 
-- [ ] 2.1 Add a real loan section to `apps/web`'s application-status screen for a `Disbursed`-stage application, porting the existing simulated `/loan` page's UX (loan number, outstanding balance, release details, effective rate, repayment schedule paginated 12 per page) to read from the new endpoint; verify a component test covers rendering, pagination, and the non-disbursed no-loan-view case
+- [ ] 2.1 Add a real loan section to `apps/web`'s application-status screen for a `Disbursed`-stage application, porting the existing simulated `/loan` page's UX (loan number, outstanding balance, release details, effective rate, repayment schedule paginated 12 per page) to read from the new endpoint — do NOT carry over the simulated page's "everything is core banking" copy; release details/effective rate must NOT be labeled as core-banking data, per the "Release details on the real loan view are not labeled as core-banking data" requirement; verify a component test covers rendering, pagination, the non-disbursed no-loan-view case, and that release details carry no core-banking label while the loan number/balance/schedule do
 - [ ] 2.2 Verify the full `apps/api` and `apps/web` test suites pass and `openspec validate --specs` passes
 
 ## Workflow follow-up

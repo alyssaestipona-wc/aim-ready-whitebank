@@ -30,6 +30,11 @@ demand"). No borrower-facing route exposes it yet.
 - Any change to the core-banking adapter's own read methods — they are
   already real and unchanged by this proposal; this is purely a new
   borrower-facing consumer of them.
+- A UI for the transaction history the endpoint returns — SS-3's own AC
+  only names balance/schedule/history as things the borrower's app reads
+  live; the simulated `/loan` page being ported has no transaction-list UI
+  either, so the endpoint returns it (for completeness and future reuse)
+  without this change adding a screen for it.
 
 ## Capabilities
 

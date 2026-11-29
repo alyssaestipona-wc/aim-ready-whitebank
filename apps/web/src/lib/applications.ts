@@ -4,10 +4,13 @@ import {
   acceptOfferResponseSchema,
   borrowerApplicationListResponseSchema,
   borrowerDisclosureResponseSchema,
+  estimateResponseSchema,
   signDocumentsResponseSchema,
   type AcceptOfferResponse,
   type BorrowerApplicationListItem,
   type BorrowerDisclosureResponse,
+  type EstimateRequest,
+  type EstimateResponse,
   type SignDocumentsResponse,
 } from "@aim-ready/contracts"
 
@@ -30,6 +33,7 @@ const DISCLOSURE_UNAVAILABLE_ERROR = "We can't load your loan terms right now. T
 const OFFER_UNAVAILABLE_ERROR = "We couldn't accept your offer right now. Try again shortly."
 const SIGN_UNAVAILABLE_ERROR = "We couldn't sign your documents right now. Try again shortly."
 const SESSION_ERROR = "Your session has ended. Sign in again."
+const ESTIMATE_UNAVAILABLE_ERROR = "We can't estimate your payment right now. Try again shortly."
 
 export function getSessionToken(): string | null {
   if (typeof document === "undefined") return null
@@ -97,6 +101,26 @@ export async function acceptOffer(id: string, acknowledged: boolean): Promise<Re
 
   const parsed = acceptOfferResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: OFFER_UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+/** INT-1's real pre-application calculator - stateless, unauthenticated, no session required. */
+export async function estimate(req: EstimateRequest): Promise<Result<EstimateResponse>> {
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/calculator/estimate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(req),
+    })
+    if (!res.ok) return { ok: false, error: ESTIMATE_UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: ESTIMATE_UNAVAILABLE_ERROR }
+  }
+
+  const parsed = estimateResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: ESTIMATE_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 

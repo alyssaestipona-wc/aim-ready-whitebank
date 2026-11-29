@@ -178,6 +178,18 @@ describe("home", () => {
 })
 
 describe("apply", () => {
+  it("shows a real, server-computed estimate, not the simulated label", async () => {
+    await signInAs("juan")
+    renderPage(<ApplyPage />, "/apply")
+    await waitFor(() => expect(screen.getByTestId("estimate")).not.toHaveTextContent("—"))
+    const call = vi.mocked(fetch).mock.calls.find(([url]) => String(url).endsWith("/calculator/estimate"))
+    expect(call).toBeDefined()
+    const [, init] = call as [string, RequestInit]
+    expect(JSON.parse(String(init.body))).toEqual({ product: "PL", amount: toCentavos(150000), tenor: 24 })
+    expect(screen.getByText(/Your actual rate depends on your approved credit grade/)).toBeInTheDocument()
+    expect(screen.queryByText(/\(simulated\)/)).not.toBeInTheDocument()
+  })
+
   it("rejects an amount out of range on step 1", async () => {
     await signInAs("juan")
     renderPage(<ApplyPage />, "/apply")

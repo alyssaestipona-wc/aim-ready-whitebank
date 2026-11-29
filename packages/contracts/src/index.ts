@@ -150,6 +150,29 @@ export type CreateApplicationError = z.infer<typeof createApplicationErrorSchema
 export const createApplicationResponseSchema = z.union([createApplicationSuccessSchema, createApplicationErrorSchema])
 export type CreateApplicationResponse = CreateApplicationSuccess | CreateApplicationError
 
+/** INT-1's real pre-application calculator - stateless, unauthenticated, creates no application. */
+export const estimateRequestSchema = z.object({
+  product: z.enum(["PL", "SL"]),
+  amount: z.number().int().positive(),
+  tenor: z.number().int().positive(),
+})
+export type EstimateRequest = z.infer<typeof estimateRequestSchema>
+
+export const estimateSuccessSchema = z.object({
+  ok: z.literal(true),
+  monthlyPayment: z.number().int().positive(),
+})
+export type EstimateSuccess = z.infer<typeof estimateSuccessSchema>
+
+export const estimateErrorSchema = z.object({
+  ok: z.literal(false),
+  error: z.string().min(1),
+})
+export type EstimateError = z.infer<typeof estimateErrorSchema>
+
+export const estimateResponseSchema = z.union([estimateSuccessSchema, estimateErrorSchema])
+export type EstimateResponse = EstimateSuccess | EstimateError
+
 /** INT-2: a branch officer captures a walk-in application for a new-to-bank customer. Response shape is the same `createApplicationResponseSchema`. */
 export const createBranchApplicationRequestSchema = createApplicationRequestSchema.extend({
   customerEmail: z.string().email(),

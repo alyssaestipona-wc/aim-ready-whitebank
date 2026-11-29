@@ -5,6 +5,7 @@ import { ApplicationEntity } from './application.entity';
 import { ConsentEntity } from './consent.entity';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
 import { ApplicationsController } from './applications.controller';
+import { CalculatorController } from './calculator.controller';
 import { ApplicationsService } from './applications.service';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { TenantConfigModule } from '../tenant-config/tenant-config.module';
@@ -21,7 +22,7 @@ import { UserEntity } from '../users/user.entity';
     TenantConfigModule,
     AuditLogModule,
   ],
-  controllers: [ApplicationsController],
+  controllers: [ApplicationsController, CalculatorController],
   providers: [ApplicationsService],
 })
 export class ApplicationsModule {}

@@ -102,4 +102,25 @@ describe('Applications role enforcement (e2e)', () => {
       expect(entries[0].detail).toMatchObject({ method, path });
     },
   );
+
+  /**
+   * `/calculator/estimate` is deliberately the opposite case from every
+   * row above: `@Public()` must let a request with no session at all
+   * through the same `SessionRoleGuard` those rows prove rejects a
+   * wrong-role session. Proves `CalculatorController`'s `@Public()` is
+   * real backend behavior, not just `applications.controller.spec.ts`'s
+   * reflected-metadata check.
+   */
+  it('POST /calculator/estimate succeeds with no Authorization header at all', async () => {
+    const server = app.getHttpServer() as Server;
+
+    const res = await request(server)
+      .post('/calculator/estimate')
+      .send({ product: 'PL', amount: 2000000, tenor: 12 });
+
+    expect(res.status).toBe(200);
+    expect(res.body).toMatchObject({ ok: true });
+    const body = res.body as { monthlyPayment: number };
+    expect(body.monthlyPayment).toBeGreaterThan(0);
+  });
 });

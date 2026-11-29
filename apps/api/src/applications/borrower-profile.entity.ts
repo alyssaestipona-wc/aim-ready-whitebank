@@ -40,4 +40,38 @@ export class BorrowerProfileEntity {
 
   @Column({ default: false })
   defaulted!: boolean;
+
+  /** Bureau credit score, 300-850 scale. WF-4's bureau-detail data. */
+  @Column({ name: 'bureau_score' })
+  bureauScore!: number;
+
+  @Column({ name: 'trade_lines' })
+  tradeLines!: number;
+
+  /** Percent, 0-100. */
+  @Column({ name: 'utilisation_pct' })
+  utilisationPct!: number;
+
+  @Column()
+  delinquencies!: number;
+
+  /** Centavos (integer minor units), per AGENTS.md's money rule. WF-4's internal-relationship data. */
+  @Column({ name: 'deposit_balance' })
+  depositBalance!: number;
+
+  /** Centavos (integer minor units), per AGENTS.md's money rule. */
+  @Column({ name: 'monthly_inflows' })
+  monthlyInflows!: number;
+
+  @Column({ name: 'existing_loans' })
+  existingLoans!: number;
+
+  /**
+   * Simulated, deterministic 12-digit value (see `simulateGovernmentIdNumber`
+   * in `@aim-ready/core`) - no real document OCR exists anywhere in this
+   * system. Masked by default wherever this entity is read for staff
+   * display; revealed only through a dedicated, audit-logged action.
+   */
+  @Column({ name: 'government_id_number' })
+  governmentIdNumber!: string;
 }

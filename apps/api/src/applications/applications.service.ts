@@ -18,10 +18,13 @@ import {
 import {
   aiRecommendation,
   disclosure,
+  formatGovernmentId,
   formatPeso,
+  maskGovernmentId,
   monthlyPayment,
   simulateBankStatementAnalysis,
   simulateDecision,
+  simulateGovernmentIdNumber,
   simulateNewBorrowerProfile,
   type AiRecommendation,
   type BankStatementAnalysis,
@@ -317,6 +320,25 @@ export type StaffApplicationDetail = {
   history: ActivityEvent[];
   documents: DocumentChecklistItem[];
   bankStatementAnalysis: BankStatementAnalysis | null;
+  borrowerProfile: BorrowerProfileView | null;
+};
+
+/**
+ * WF-4's bureau-detail and internal-relationship data, shown alongside the
+ * decision on the staff detail screen - never cached or re-derived
+ * independently of `BorrowerProfileEntity`, the one real source for it.
+ * The government ID is always masked here; `revealGovernmentId()` is the
+ * only path to the real, unmasked value.
+ */
+export type BorrowerProfileView = {
+  bureauScore: number;
+  tradeLines: number;
+  utilisationPct: number;
+  delinquencies: number;
+  depositBalance: number;
+  monthlyInflows: number;
+  existingLoans: number;
+  governmentIdMasked: string;
 };
 
 /**
@@ -822,6 +844,14 @@ export class ApplicationsService {
               stable: profileInput.stable,
               sanctions: profileInput.sanctions,
               defaulted: profileInput.defaulted,
+              bureauScore: profileInput.bureauScore,
+              tradeLines: profileInput.tradeLines,
+              utilisationPct: profileInput.utilisationPct,
+              delinquencies: profileInput.delinquencies,
+              depositBalance: profileInput.depositBalance,
+              monthlyInflows: profileInput.monthlyInflows,
+              existingLoans: profileInput.existingLoans,
+              governmentIdNumber: simulateGovernmentIdNumber(saved.id),
             }),
           );
           return saved.id;
@@ -1085,7 +1115,82 @@ export class ApplicationsService {
         application.documents,
       ),
       bankStatementAnalysis: application.bankStatementAnalysis,
+      borrowerProfile: profile
+        ? {
+            bureauScore: profile.bureauScore,
+            tradeLines: profile.tradeLines,
+            utilisationPct: profile.utilisationPct,
+            delinquencies: profile.delinquencies,
+            depositBalance: profile.depositBalance,
+            monthlyInflows: profile.monthlyInflows,
+            existingLoans: profile.existingLoans,
+            governmentIdMasked: maskGovernmentId(profile.governmentIdNumber),
+          }
+        : null,
     };
+  }
+
+  /**
+   * WF-4's "Reveal" action: the government ID masked everywhere else
+   * (`findOneForTenant()`'s `borrowerProfile.governmentIdMasked`) is only
+   * ever unmasked through this dedicated, audit-logged call - same
+   * ownership/tenant check as `findOneForTenant()`, same staff-role set.
+   * Every attempt is logged, success or refusal, naming the application id
+   * and acting staff member only - never the ID value itself.
+   */
+  async revealGovernmentId(
+    user: SessionUser,
+    applicationId: string,
+  ): Promise<string> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    let profile: BorrowerProfileEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+      profile = application
+        ? await this.profiles.findOne({
+            where: { userId: application.borrowerId, tenantId: user.tenantId },
+          })
+        : null;
+    } catch (err) {
+      this.logger.error(
+        'Government ID reveal failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId || !profile) {
+      try {
+        await this.auditLog.record({
+          tenantId: user.tenantId,
+          action: 'government_id_reveal_refused',
+          actorId: user.sub,
+          actorEmail: user.email ?? 'unknown',
+          actorRole: user.role ?? 'unknown',
+          reason: 'not_found',
+          detail: { applicationId },
+        });
+      } catch (err) {
+        this.logger.error('Audit log write failed', err as Error);
+      }
+      throw new NotFoundException();
+    }
+    try {
+      await this.auditLog.record({
+        tenantId: user.tenantId,
+        action: 'government_id_revealed',
+        actorId: user.sub,
+        actorEmail: user.email ?? 'unknown',
+        actorRole: user.role ?? 'unknown',
+        reason: 'wf4_reveal',
+        detail: { applicationId },
+      });
+    } catch (err) {
+      this.logger.error('Audit log write failed', err as Error);
+    }
+    return formatGovernmentId(profile.governmentIdNumber);
   }
 
   /**

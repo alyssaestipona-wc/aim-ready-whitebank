@@ -186,6 +186,19 @@ export type NewBorrowerProfile = {
   stable: boolean;
   sanctions: boolean;
   defaulted: boolean;
+  /** Bureau credit score, same 300-850 scale a real bureau file would use. */
+  bureauScore: number;
+  /** Number of open credit trade lines on file. */
+  tradeLines: number;
+  /** Credit utilisation, percent (0-100). */
+  utilisationPct: number;
+  /** Count of delinquent accounts on file. */
+  delinquencies: number;
+  /** Centavos (integer minor units), per AGENTS.md's money rule. */
+  depositBalance: number;
+  /** Centavos (integer minor units), per AGENTS.md's money rule. */
+  monthlyInflows: number;
+  existingLoans: number;
 };
 
 /**
@@ -199,10 +212,56 @@ export type NewBorrowerProfile = {
  * realistic default for an identity with nothing on file. `stable`
  * (employment stability) has no real signal to derive from either and
  * defaults to true, the same optimistic-absent-evidence default this
- * codebase's other simulated adapters already use.
+ * codebase's other simulated adapters already use. The bureau-detail and
+ * relationship fields follow the same "optimistic-absent-evidence, nothing
+ * fabricated beyond what a thin file implies" convention: a plausible
+ * mid-range score, one open trade line (a thin file still has at least
+ * one), zero utilisation/delinquencies/existing loans, and modest deposit
+ * and inflow figures - fixed, deterministic defaults, not a random draw,
+ * consistent with every other field this function already returns.
  */
 export function simulateNewBorrowerProfile(): NewBorrowerProfile {
-  return { bureau: "Thin file", stable: true, sanctions: false, defaulted: false };
+  return {
+    bureau: "Thin file",
+    stable: true,
+    sanctions: false,
+    defaulted: false,
+    bureauScore: 650,
+    tradeLines: 1,
+    utilisationPct: 0,
+    delinquencies: 0,
+    depositBalance: 5_000_000,
+    monthlyInflows: 3_000_000,
+    existingLoans: 0,
+  };
+}
+
+/**
+ * SIMULATED government ID for a brand-new registrant - no real document
+ * OCR or identity-verification provider exists anywhere in this codebase.
+ * A fixed, deterministic 12-digit value derived from the borrower's own
+ * id (same `SIM-`-style simulated-deterministic pattern already used for
+ * `LoanAccountEntity.disbTo`), not a randomly generated one - consistent,
+ * reproducible test data. Call only once the borrower's real id is known
+ * (after the `UserEntity` row is saved), not from `simulateNewBorrowerProfile()`
+ * itself, which runs before that id exists.
+ */
+export function simulateGovernmentIdNumber(borrowerId: string): string {
+  let hash = 0;
+  for (let i = 0; i < borrowerId.length; i++) {
+    hash = (hash * 31 + borrowerId.charCodeAt(i)) >>> 0;
+  }
+  return String(hash).padStart(12, "0").slice(-12);
+}
+
+/** Groups a stored 12-digit government ID into `1234 5678 9012`. */
+export function formatGovernmentId(raw: string): string {
+  return `${raw.slice(0, 4)} ${raw.slice(4, 8)} ${raw.slice(8, 12)}`;
+}
+
+/** Masks every group but the last: `•••• •••• 9012`. */
+export function maskGovernmentId(raw: string): string {
+  return `•••• •••• ${raw.slice(8, 12)}`;
 }
 
 /** This adapter's current mode - see `AdapterMode`. */

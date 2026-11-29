@@ -7,6 +7,7 @@ import { BorrowerProfileEntity } from '../applications/borrower-profile.entity';
 import { UserEntity } from '../users/user.entity';
 import { AuthService } from './auth.service';
 import { TokenService } from './token.service';
+import { PendingLoginStore } from './pending-login.store';
 
 /**
  * Touches TypeORM against the real local PostgreSQL `aimready_test`
@@ -38,7 +39,12 @@ describe('AuthService (integration)', () => {
     await dataSource.initialize();
     repo = dataSource.getRepository(UserEntity);
     profiles = dataSource.getRepository(BorrowerProfileEntity);
-    service = new AuthService(repo, dataSource, new TokenService());
+    service = new AuthService(
+      repo,
+      dataSource,
+      new TokenService(),
+      new PendingLoginStore(),
+    );
   });
 
   afterAll(async () => {
@@ -186,6 +192,46 @@ describe('AuthService (integration)', () => {
     });
   });
 
+  it('never embeds the verification code inside the pendingToken itself', async () => {
+    const login = await service.login({
+      email: 'approver@kalinawbank.ph',
+      password: PASSWORD,
+      appScope: 'staff',
+    });
+    if (!login.ok || login.kind !== 'code-required')
+      throw new Error('expected a code-required result');
+    if (!login.devCode) throw new Error('expected devCode outside production');
+    const [, bodyB64] = login.pendingToken.split('.');
+    const decoded = JSON.parse(
+      Buffer.from(bodyB64, 'base64url').toString('utf8'),
+    ) as Record<string, unknown>;
+    expect(decoded).not.toHaveProperty('code');
+    expect(JSON.stringify(decoded)).not.toContain(login.devCode);
+  });
+
+  it('locks out further attempts after too many incorrect codes, even the correct one', async () => {
+    const login = await service.login({
+      email: 'approver@kalinawbank.ph',
+      password: PASSWORD,
+      appScope: 'staff',
+    });
+    if (!login.ok || login.kind !== 'code-required')
+      throw new Error('expected a code-required result');
+    if (!login.devCode) throw new Error('expected devCode outside production');
+    const wrongCode = login.devCode === '000000' ? '111111' : '000000';
+    for (let i = 0; i < 5; i++) {
+      service.verifyCode({ pendingToken: login.pendingToken, code: wrongCode });
+    }
+    const result = service.verifyCode({
+      pendingToken: login.pendingToken,
+      code: login.devCode,
+    });
+    expect(result).toEqual({
+      ok: false,
+      error: 'That code is incorrect. Try again.',
+    });
+  });
+
   it('rejects a code with no valid prior pending token', () => {
     const result = service.verifyCode({
       pendingToken: 'not-a-real-pending-token',
@@ -205,6 +251,7 @@ describe('AuthService (integration)', () => {
       brokenRepo,
       dataSource,
       new TokenService(),
+      new PendingLoginStore(),
     );
     await expect(
       brokenService.login({
@@ -386,6 +433,7 @@ describe('AuthService (integration)', () => {
         brokenRepo,
         dataSource,
         new TokenService(),
+        new PendingLoginStore(),
       );
       await expect(
         brokenService.register({

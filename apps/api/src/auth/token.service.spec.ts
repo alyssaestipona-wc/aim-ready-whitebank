@@ -46,19 +46,19 @@ describe('TokenService', () => {
   });
 
   it('rejects a pending token presented as a session token', () => {
-    const pending = tokens.signPending({ ...claims, code: '123456' });
+    const pending = tokens.signPending({ pendingId: 'p-1' });
     expect(tokens.verifySession(pending)).toBeNull();
   });
 
   it('round-trips a pending token', () => {
-    const pending = tokens.signPending({ ...claims, code: '654321' });
+    const pending = tokens.signPending({ pendingId: 'p-2' });
     const payload = tokens.verifyPending(pending);
-    expect(payload).toMatchObject({ ...claims, code: '654321' });
+    expect(payload).toMatchObject({ pendingId: 'p-2' });
   });
 
   it('rejects an expired pending token', () => {
     jest.spyOn(Date, 'now').mockReturnValueOnce(Date.now() - 60 * 60 * 1000);
-    const pending = tokens.signPending({ ...claims, code: '111111' });
+    const pending = tokens.signPending({ pendingId: 'p-3' });
     expect(tokens.verifyPending(pending)).toBeNull();
   });
 });

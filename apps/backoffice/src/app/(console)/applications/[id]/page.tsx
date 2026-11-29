@@ -1,7 +1,6 @@
 "use client"
 
 import { Button, ConfirmDialog, cn } from "@aim-ready/ui"
-import Link from "next/link"
 import { notFound, useParams } from "next/navigation"
 import * as React from "react"
 
@@ -96,10 +95,8 @@ export default function CasePage() {
   return (
     <>
       <div className="mb-2.5 text-[12.5px] text-muted-foreground">
-        <Link href="/applications" className="text-muted-foreground no-underline hover:text-strong">
-          Applications
-        </Link>{" "}
-        / <span className="mono">{a.id}</span>
+        {/* No link back to a list - "All applications" was retired (see access.ts); this page is reached only via a deep link from intake/aml or a notification. */}
+        Applications / <span className="mono">{a.id}</span>
       </div>
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>

@@ -3,29 +3,12 @@ import userEvent from "@testing-library/user-event"
 import { describe, expect, it } from "vitest"
 
 import NewApplicationPage from "@/app/(console)/applications/new/page"
-import ApplicationsPage from "@/app/(console)/applications/page"
 import CasePage from "@/app/(console)/applications/[id]/page"
 import BookingPage from "@/app/(console)/booking/page"
 import { findApp, getState } from "@/mock"
 import { update } from "@/mock/store"
 
 import { renderWithToasts, setup } from "./helpers"
-
-const rows = () => within(screen.getAllByRole("table")[0]!).getAllByRole("row").slice(1)
-
-describe("applications list", () => {
-  it("pages and filters", async () => {
-    setup("officer", "/applications")
-    renderWithToasts(<ApplicationsPage />)
-    expect(rows()).toHaveLength(10)
-    await userEvent.click(screen.getByRole("button", { name: "2" }))
-    expect(screen.getByText(/^Showing 11–20 of \d+$/)).toBeInTheDocument()
-    await userEvent.click(screen.getByRole("tab", { name: /^All/ }))
-    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Decision" }), "decline")
-    expect(screen.getByText(/^Showing 1–\d+ of \d+$|^\d+ results?$/)).toBeInTheDocument()
-    expect(rows().every((r) => r.textContent?.includes("Auto-decline"))).toBe(true)
-  })
-})
 
 describe("case detail", () => {
   it("reveals the government ID after confirming and records it", async () => {

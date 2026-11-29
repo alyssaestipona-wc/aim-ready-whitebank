@@ -27,7 +27,11 @@ import { NotificationBell } from "./notification-bell"
 import { StaffStrip } from "./staff-strip"
 import { useConsole } from "./use-console"
 
-const DETAIL_PARENT: Record<string, RouteKey> = { case: "apps", product: "products", template: "templates", "live-case": "live-apps" }
+// "case" has no entry: a case detail page is now reached from several
+// places (intake, compliance/aml, a notification), not one single retired
+// "All applications" list, so there's no one nav parent to highlight or
+// link back to.
+const DETAIL_PARENT: Record<string, RouteKey> = { product: "products", template: "templates", "live-case": "live-apps" }
 
 const WIDE = "(min-width: 900px)"
 function subscribeWide(cb: () => void) {
@@ -98,9 +102,13 @@ export function ConsoleShell({ children }: { children: React.ReactNode }) {
       <>
         <span>{route.group}</span>
         <span className="text-g-300">/</span>
-        <Link href={route.key === "case" ? "/applications" : pathOf(DETAIL_PARENT[route.key] ?? "products")} className="text-muted-foreground no-underline">
-          {route.label}
-        </Link>
+        {route.key === "case" ? (
+          <span className="text-muted-foreground">{route.label}</span>
+        ) : (
+          <Link href={pathOf(DETAIL_PARENT[route.key] ?? "products")} className="text-muted-foreground no-underline">
+            {route.label}
+          </Link>
+        )}
         <span className="text-g-300">/</span>
         <b className="font-semibold text-strong">{route.param}</b>
       </>

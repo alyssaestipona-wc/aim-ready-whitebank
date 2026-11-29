@@ -9,7 +9,7 @@ export type SessionRole = AccessRole | "opssup"
 
 export type RouteKey =
   | "sla" | "live-sla" | "live-approvals" | "live-matrix"
-  | "apps" | "new-app" | "intake" | "live-apps" | "live-new-app"
+  | "intake" | "live-apps" | "live-new-app"
   | "signing" | "booking" | "live-booking" | "disbursements" | "exceptions"
   | "dash-funnel" | "dash-sla" | "dash-decision" | "dash-reg"
   | "audit" | "consent" | "aml" | "related" | "governance" | "live-segregation"
@@ -32,10 +32,19 @@ export const NAV: NavGroup[] = [
     ],
   },
   {
+    // "All applications" and "New assisted application" (the simulated
+    // list + from-scratch creation screens) were retired: nothing legitimate
+    // needs a *list* of simulated cases or a *fresh-start* simulated
+    // application now that `live-apps`/`live-new-app` are real and fully
+    // cover the same roles. Their underlying route files are NOT deleted,
+    // though - `/applications/[id]` (case detail) and `/applications/new`
+    // (via its `?draft=` deep link) are still real, legitimate dependencies
+    // of `intake`'s and `compliance/aml`'s own simulated case links, and of
+    // the case-detail screen's own Draft-resume/booking-stage actions
+    // (components/case/actions-card.tsx) - same "kept because something
+    // else still reaches it" reasoning as `booking`/`exceptions` below.
     group: "Applications",
     items: [
-      { key: "apps", label: "All applications", path: "/applications", roles: ["branch", "officer", "approver", "compliance"] },
-      { key: "new-app", label: "New assisted application", path: "/applications/new", roles: ["branch", "officer"] },
       { key: "intake", label: "Email and file intake", path: "/intake", roles: ["branch", "officer", "compliance"] },
       { key: "live-apps", label: "Work queues", path: "/live-applications", roles: ["branch", "officer", "approver", "ops", "compliance", "risk"] },
       { key: "live-new-app", label: "New branch application", path: "/live-applications/new", roles: ["branch", "officer"] },
@@ -98,6 +107,8 @@ export const NAV_ITEMS: NavItem[] = NAV.flatMap((g) => g.items)
 
 /** Roles that can open a case page. */
 const CASE_ROLES: AccessRole[] = ["branch", "officer", "approver", "ops", "compliance", "risk"]
+/** `/applications/new` (kept alive only for its `?draft=` deep link from a case's own actions - see access-list comment above) - same roles its retired nav entry had. */
+const NEW_APP_ROLES: AccessRole[] = ["branch", "officer"]
 const PRODUCT_ROLES: AccessRole[] = ["risk", "compliance"]
 /** Same roles as the "templates" list item — the detail page is just as restricted. */
 const TEMPLATE_ROLES: AccessRole[] = ["compliance"]
@@ -125,8 +136,12 @@ export function matchRoute(pathname: string): RouteMatch | null {
   if (OPEN_PATHS.includes(p)) return { key: p.slice(1), label: p === "/notifications" ? "Notifications" : "", group: p === "/notifications" ? "My work" : null }
   const exact = NAV_ITEMS.find((i) => i.path === p)
   if (exact) return { key: exact.key, label: exact.label, group: NAV.find((g) => g.items.includes(exact))?.group ?? null }
+  // Must come before `caseMatch` below - that regex would otherwise greedily
+  // match "/applications/new" too, treating "new" as a case id and wrongly
+  // granting it to every CASE_ROLES member instead of just branch/officer.
+  if (p === "/applications/new") return { key: "new-app", label: "New assisted application", group: "Applications" }
   const caseMatch = /^\/applications\/([^/]+)$/.exec(p)
-  if (caseMatch) return { key: "case", label: "All applications", group: "Applications", param: decodeURIComponent(caseMatch[1] as string) }
+  if (caseMatch) return { key: "case", label: "Applications", group: "Applications", param: decodeURIComponent(caseMatch[1] as string) }
   const liveCaseMatch = /^\/live-applications\/([^/]+)$/.exec(p)
   if (liveCaseMatch) return { key: "live-case", label: "Work queues", group: "Applications", param: decodeURIComponent(liveCaseMatch[1] as string) }
   const productMatch = /^\/config\/products\/([^/]+)$/.exec(p)
@@ -143,6 +158,7 @@ export function matchRoute(pathname: string): RouteMatch | null {
 export function allowed(role: SessionRole, key: string, flags: { ai: boolean } = { ai: true }): boolean {
   const r = baseOf(role)
   if (key === "case" || key === "live-case") return CASE_ROLES.includes(r)
+  if (key === "new-app") return NEW_APP_ROLES.includes(r)
   if (key === "product") return PRODUCT_ROLES.includes(r)
   if (key === "template") return TEMPLATE_ROLES.includes(r)
   if (key === "notifications" || key === "denied") return true

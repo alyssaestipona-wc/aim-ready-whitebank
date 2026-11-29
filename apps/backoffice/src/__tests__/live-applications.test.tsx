@@ -54,6 +54,18 @@ const DETAIL = {
     reasons: [{ t: "Strong bureau file", pos: true }],
     ruleSetVersion: "2026.1",
     modelVersion: "sim-1",
+    inputs: {
+      product: "PL",
+      amount: 15_000_000,
+      age: 36,
+      sanctions: false,
+      defaulted: false,
+      bureau: "Full file",
+      years: 7,
+      dti: 0,
+      mismatch: 0,
+      stable: true,
+    },
   },
   createdAt: "2026-11-28T06:00:00.000Z",
   consents: [

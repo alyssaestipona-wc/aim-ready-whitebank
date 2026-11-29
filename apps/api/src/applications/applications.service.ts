@@ -2693,10 +2693,11 @@ export class ApplicationsService {
       };
     }
 
-    const accountVerification = await this.coreBanking.verifyDisbursementAccount(
-      user.tenantId,
-      application.borrowerId,
-    );
+    const accountVerification =
+      await this.coreBanking.verifyDisbursementAccount(
+        user.tenantId,
+        application.borrowerId,
+      );
     if (!accountVerification.ok) {
       return {
         ok: false,

@@ -12,6 +12,7 @@ import { TenantConfigEntity } from './tenant-config.entity';
 export type TenantConfig = {
   killSwitch: boolean;
   bureauDown: boolean;
+  coreBankingDown: boolean;
   approverAmountLimit: number;
   approverGrades: string[];
 };
@@ -43,6 +44,7 @@ export class TenantConfigService {
     return {
       killSwitch: row.killSwitch,
       bureauDown: row.bureauDown,
+      coreBankingDown: row.coreBankingDown,
       approverAmountLimit: row.approverAmountLimit,
       approverGrades: row.approverGrades,
     };

@@ -22,6 +22,7 @@ import {
   type ApprovalsSummary,
   type ApprovePreviewResult,
   type BorrowerApplicationListItem,
+  type CheckBookingResult,
   type DecideApplicationResult,
   type PickApplicationResult,
   type RecommendApplicationResult,
@@ -32,6 +33,7 @@ import {
   type SignClosingDocumentsResult,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
+  type SubmitBookingResult,
   type UploadDocumentResult,
   type VerifyDocumentResult,
 } from './applications.service';
@@ -46,6 +48,7 @@ import { UploadDocumentDto } from './dto/upload-document.dto';
 import { AnalyzeBankStatementDto } from './dto/analyze-bank-statement.dto';
 import { AcceptOfferDto } from './dto/accept-offer.dto';
 import { SignDocumentsDto } from './dto/sign-documents.dto';
+import { SubmitBookingDto } from './dto/submit-booking.dto';
 
 const STAFF_ROLES = [
   'branch',
@@ -361,6 +364,46 @@ export class ApplicationsController {
       { sub: user.sub, tenantId: user.tenantId },
       id,
       dto,
+    );
+  }
+
+  @Patch(':id/submit-booking')
+  @Roles('ops')
+  @HttpCode(200)
+  submitBooking(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+    @Body() dto: SubmitBookingDto,
+  ): Promise<SubmitBookingResult> {
+    const user = req.user!;
+    return this.applications.submitBooking(
+      {
+        sub: user.sub,
+        tenantId: user.tenantId,
+        email: user.email,
+        role: user.role,
+      },
+      id,
+      dto,
+    );
+  }
+
+  @Patch(':id/check-booking')
+  @Roles('opssup')
+  @HttpCode(200)
+  checkBooking(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+  ): Promise<CheckBookingResult> {
+    const user = req.user!;
+    return this.applications.checkBooking(
+      {
+        sub: user.sub,
+        tenantId: user.tenantId,
+        email: user.email,
+        role: user.role,
+      },
+      id,
     );
   }
 }

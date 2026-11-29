@@ -20,6 +20,10 @@ export class UpdateTenantConfigDto {
   bureauDown?: boolean;
 
   @IsOptional()
+  @IsBoolean()
+  coreBankingDown?: boolean;
+
+  @IsOptional()
   @IsInt()
   @Min(1)
   approverAmountLimit?: number;

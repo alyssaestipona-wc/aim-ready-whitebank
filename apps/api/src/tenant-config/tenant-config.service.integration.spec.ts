@@ -46,7 +46,12 @@ describe('TenantConfigService (integration)', () => {
   beforeEach(async () => {
     await repo.update(
       { tenantId: TENANT_ID },
-      { killSwitch: false, bureauDown: false, ...DEFAULT_AUTHORITY },
+      {
+        killSwitch: false,
+        bureauDown: false,
+        coreBankingDown: false,
+        ...DEFAULT_AUTHORITY,
+      },
     );
   });
 
@@ -54,6 +59,7 @@ describe('TenantConfigService (integration)', () => {
     await expect(service.get(TENANT_ID)).resolves.toEqual({
       killSwitch: false,
       bureauDown: false,
+      coreBankingDown: false,
       ...DEFAULT_AUTHORITY,
     });
   });
@@ -63,6 +69,7 @@ describe('TenantConfigService (integration)', () => {
     await expect(service.get(TENANT_ID)).resolves.toEqual({
       killSwitch: true,
       bureauDown: false,
+      coreBankingDown: false,
       ...DEFAULT_AUTHORITY,
     });
   });
@@ -73,6 +80,17 @@ describe('TenantConfigService (integration)', () => {
     await expect(service.get(TENANT_ID)).resolves.toEqual({
       killSwitch: true,
       bureauDown: true,
+      coreBankingDown: false,
+      ...DEFAULT_AUTHORITY,
+    });
+  });
+
+  it('set() then get() reflects a changed core-banking simulated-failure flag', async () => {
+    await service.set(TENANT_ID, { coreBankingDown: true });
+    await expect(service.get(TENANT_ID)).resolves.toEqual({
+      killSwitch: false,
+      bureauDown: false,
+      coreBankingDown: true,
       ...DEFAULT_AUTHORITY,
     });
   });
@@ -85,6 +103,7 @@ describe('TenantConfigService (integration)', () => {
     await expect(service.get(TENANT_ID)).resolves.toEqual({
       killSwitch: false,
       bureauDown: false,
+      coreBankingDown: false,
       approverAmountLimit: 200_000_000,
       approverGrades: ['A', 'B'],
     });

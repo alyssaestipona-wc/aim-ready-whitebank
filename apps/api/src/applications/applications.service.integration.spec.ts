@@ -12,6 +12,8 @@ import { AuditLogEntity } from '../audit-log/audit-log.entity';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigEntity } from '../tenant-config/tenant-config.entity';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
+import { LoanAccountEntity } from '../core-banking/loan-account.entity';
+import { CoreBankingService } from '../core-banking/core-banking.service';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
 import { ApplicationEntity, type Recommendation } from './application.entity';
 import { ConsentEntity } from './consent.entity';
@@ -44,6 +46,8 @@ describe('ApplicationsService (integration)', () => {
   let tenantConfig: TenantConfigService;
   let auditLogRepo: Repository<AuditLogEntity>;
   let auditLog: AuditLogService;
+  let loanAccountRepo: Repository<LoanAccountEntity>;
+  let coreBanking: CoreBankingService;
   let service: ApplicationsService;
 
   const TENANT_ID = 'kalinaw';
@@ -101,6 +105,7 @@ describe('ApplicationsService (integration)', () => {
         BorrowerProfileEntity,
         TenantConfigEntity,
         AuditLogEntity,
+        LoanAccountEntity,
       ],
       synchronize: false,
     });
@@ -113,6 +118,8 @@ describe('ApplicationsService (integration)', () => {
     tenantConfig = new TenantConfigService(tenantConfigRepo);
     auditLogRepo = dataSource.getRepository(AuditLogEntity);
     auditLog = new AuditLogService(auditLogRepo);
+    loanAccountRepo = dataSource.getRepository(LoanAccountEntity);
+    coreBanking = new CoreBankingService(loanAccountRepo, tenantConfig);
     service = new ApplicationsService(
       applications,
       consents,
@@ -121,6 +128,7 @@ describe('ApplicationsService (integration)', () => {
       dataSource,
       tenantConfig,
       auditLog,
+      coreBanking,
     );
   });
 
@@ -144,6 +152,10 @@ describe('ApplicationsService (integration)', () => {
     if (priorId) {
       await consents.query(
         'DELETE FROM consents WHERE application_id IN (SELECT id FROM applications WHERE borrower_id = $1)',
+        [priorId],
+      );
+      await loanAccountRepo.query(
+        'DELETE FROM loan_account WHERE application_id IN (SELECT id FROM applications WHERE borrower_id = $1)',
         [priorId],
       );
       await applications.query(
@@ -195,6 +207,7 @@ describe('ApplicationsService (integration)', () => {
       {
         killSwitch: false,
         bureauDown: false,
+        coreBankingDown: false,
         approverAmountLimit: DEFAULT_APPROVER_AUTHORITY.limit,
         approverGrades: DEFAULT_APPROVER_AUTHORITY.grades,
       },
@@ -305,6 +318,23 @@ describe('ApplicationsService (integration)', () => {
     );
     const third = await service.create(user(), validDto());
     expect(third).toEqual({
+      ok: false,
+      error: `You already have an open personal loan application (${first.applicationId}).`,
+    });
+  });
+
+  it('still blocks a second open application while the first is awaiting a booking check (Pending checker)', async () => {
+    // BKG-2: 'Pending checker' was added to `OPEN_STAGES` for the same
+    // reason 'Documentation'/'Booking' were - an application mid-booking
+    // hasn't reached a terminal stage yet either.
+    const first = await service.create(user(), validDto());
+    if (!first.ok) throw new Error('expected success');
+    await applications.update(
+      { id: first.applicationId },
+      { stage: 'Pending checker' },
+    );
+    const second = await service.create(user(), validDto());
+    expect(second).toEqual({
       ok: false,
       error: `You already have an open personal loan application (${first.applicationId}).`,
     });
@@ -504,6 +534,7 @@ describe('ApplicationsService (integration)', () => {
       dataSource,
       tenantConfig,
       auditLog,
+      coreBanking,
     );
     await expect(
       brokenService.create(user(), validDto()),
@@ -644,6 +675,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.findAllForTenant(user(), {}),
@@ -662,6 +694,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.findOneForTenant(
@@ -1169,6 +1202,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.decide(user(), '11111111-1111-1111-1111-111111111111', {
@@ -1367,6 +1401,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.recommend(
@@ -1585,6 +1620,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.approvalsSummary(user()),
@@ -1723,6 +1759,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.previewApproval(
@@ -1896,6 +1933,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.disclosureForBorrower(
@@ -2083,6 +2121,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.acceptOffer(
@@ -2276,12 +2315,242 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.signClosingDocuments(
           user(),
           '11111111-1111-1111-1111-111111111111',
           { typedName: 'Test Borrower', agree: true },
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('submitBooking', () => {
+    const inDocumentation = async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const accepted = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      if (!accepted.ok) throw new Error('expected success');
+      return result.applicationId;
+    };
+
+    const inBooking = async () => {
+      const appId = await inDocumentation();
+      const signed = await service.signClosingDocuments(user(), appId, {
+        typedName: 'Test Borrower',
+        agree: true,
+      });
+      if (!signed.ok) throw new Error('expected success');
+      return appId;
+    };
+
+    const ops = () => ({
+      ...user(),
+      sub: '66666666-6666-6666-6666-666666666666',
+      email: 'ops@kalinawbank.ph',
+      role: 'ops',
+    });
+
+    it('submits a Booking-stage application, advancing to Pending checker', async () => {
+      const appId = await inBooking();
+      const res = await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-1',
+      });
+      expect(res).toEqual({ ok: true, stage: 'Pending checker' });
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Pending checker');
+      expect(stored?.booking).toMatchObject({
+        idempotencyKey: 'bk-1',
+        submittedBy: ops().sub,
+        lastFailureReason: null,
+      });
+    });
+
+    it('refuses an application not in Booking stage', async () => {
+      const appId = await inDocumentation();
+      const res = await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-2',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'Application is not ready for booking.',
+      });
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Documentation');
+    });
+
+    it('resubmission with the same idempotency key is a no-op', async () => {
+      const appId = await inBooking();
+      await service.submitBooking(ops(), appId, { idempotencyKey: 'bk-3' });
+      const res = await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-3',
+      });
+      expect(res).toEqual({ ok: true, stage: 'Pending checker' });
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.booking?.idempotencyKey).toBe('bk-3');
+    });
+
+    it('audit-logs a successful submission against the acting user, with no borrower contact detail', async () => {
+      const appId = await inBooking();
+      await service.submitBooking(ops(), appId, { idempotencyKey: 'bk-4' });
+      const entries = await auditLog.list(TENANT_ID);
+      const entry = entries.find(
+        (e) =>
+          e.action === 'booking_submitted' && e.detail.applicationId === appId,
+      );
+      expect(entry).toMatchObject({
+        actorId: ops().sub,
+        actorEmail: 'ops@kalinawbank.ph',
+        actorRole: 'ops',
+      });
+      expect(entry?.detail).not.toHaveProperty('borrowerEmail');
+    });
+  });
+
+  describe('checkBooking', () => {
+    const inDocumentation = async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const accepted = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      if (!accepted.ok) throw new Error('expected success');
+      return result.applicationId;
+    };
+
+    const ops = () => ({
+      ...user(),
+      sub: '66666666-6666-6666-6666-666666666666',
+      email: 'ops@kalinawbank.ph',
+      role: 'ops',
+    });
+    const opssup = () => ({
+      ...user(),
+      sub: '77777777-7777-7777-7777-777777777777',
+      email: 'opssup@kalinawbank.ph',
+      role: 'opssup',
+    });
+
+    const inPendingChecker = async (key = 'bk-check-1') => {
+      const appId = await inDocumentation();
+      const signed = await service.signClosingDocuments(user(), appId, {
+        typedName: 'Test Borrower',
+        agree: true,
+      });
+      if (!signed.ok) throw new Error('expected success');
+      const submitted = await service.submitBooking(ops(), appId, {
+        idempotencyKey: key,
+      });
+      if (!submitted.ok) throw new Error('expected success');
+      return appId;
+    };
+
+    afterEach(async () => {
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: false },
+      );
+    });
+
+    it('a different user checks and approves, creating the loan account and advancing to Disbursed', async () => {
+      const appId = await inPendingChecker();
+      const res = await service.checkBooking(opssup(), appId);
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error('expected success');
+      expect(res.stage).toBe('Disbursed');
+      expect(typeof res.loanNo).toBe('string');
+
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Disbursed');
+
+      const account = await loanAccountRepo.findOne({
+        where: { tenantId: TENANT_ID, applicationId: appId },
+      });
+      expect(account).toMatchObject({
+        principal: 15_000_000,
+        tenor: 24,
+        status: 'Active',
+      });
+      expect(account?.disbTo).toBe(`SIM-${borrowerId}`);
+    });
+
+    it('refuses the submitting user checking their own booking', async () => {
+      const appId = await inPendingChecker();
+      const res = await service.checkBooking(ops(), appId);
+      expect(res).toEqual({
+        ok: false,
+        error: 'You submitted this booking. A different user must check it.',
+      });
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Pending checker');
+
+      const entries = await auditLog.list(TENANT_ID);
+      const blocked = entries.find((e) => e.action === 'self_check_blocked');
+      expect(blocked).toMatchObject({
+        actorId: ops().sub,
+        reason: 'segregation_of_duties',
+        detail: { applicationId: appId },
+      });
+    });
+
+    it('a simulated core-banking failure reverts the application to Booking and records the reason', async () => {
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
+      const appId = await inPendingChecker();
+      const res = await service.checkBooking(opssup(), appId);
+      expect(res.ok).toBe(false);
+
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Booking');
+      expect(stored?.booking?.lastFailureReason).toBeTruthy();
+
+      const account = await loanAccountRepo.findOne({
+        where: { tenantId: TENANT_ID, applicationId: appId },
+      });
+      expect(account).toBeNull();
+
+      const entries = await auditLog.list(TENANT_ID);
+      const entry = entries.find(
+        (e) =>
+          e.action === 'booking_check_failed' &&
+          (e.detail as { applicationId?: string }).applicationId === appId,
+      );
+      expect(entry).toMatchObject({ actorId: opssup().sub });
+    });
+
+    it('refuses an application that is not Pending checker', async () => {
+      const appId = await inDocumentation();
+      const res = await service.checkBooking(opssup(), appId);
+      expect(res).toEqual({
+        ok: false,
+        error: 'No booking is awaiting a check.',
+      });
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        users,
+        dataSource,
+        tenantConfig,
+        auditLog,
+        coreBanking,
+      );
+      await expect(
+        brokenService.checkBooking(
+          opssup(),
+          '11111111-1111-1111-1111-111111111111',
         ),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
@@ -2471,6 +2740,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.uploadDocument(
@@ -2568,6 +2838,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.verifyDocument(
@@ -2698,6 +2969,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.segregationOfDuties(TENANT_ID),
@@ -2865,6 +3137,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.analyzeBankStatement(
@@ -2973,6 +3246,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.findMineForBorrower(user()),
@@ -3105,6 +3379,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.pick(user(), '11111111-1111-1111-1111-111111111111'),
@@ -3247,6 +3522,7 @@ describe('ApplicationsService (integration)', () => {
         dataSource,
         tenantConfig,
         auditLog,
+        coreBanking,
       );
       await expect(
         brokenService.requestInfo(

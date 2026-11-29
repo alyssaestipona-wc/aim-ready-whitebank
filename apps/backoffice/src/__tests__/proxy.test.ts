@@ -103,6 +103,12 @@ describe("proxy", () => {
     expect(rewriteTo(proxy(req("/live-matrix", "officer")))).toContain("/denied")
   })
 
+  it("lets the real booking queue through for ops and opssup, refusing compliance", () => {
+    expect(rewriteTo(proxy(req("/live-booking", "ops")))).toBeNull()
+    expect(rewriteTo(proxy(req("/live-booking", "opssup")))).toBeNull()
+    expect(rewriteTo(proxy(req("/live-booking", "compliance")))).toContain("/denied")
+  })
+
   it("lets the real segregation of duties screen through for the compliance role only", () => {
     expect(rewriteTo(proxy(req("/live-segregation", "compliance")))).toBeNull()
     expect(rewriteTo(proxy(req("/live-segregation", "risk")))).toContain("/denied")

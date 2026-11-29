@@ -443,8 +443,31 @@ Compliance SHALL see the audit log, consent records, AML escalations, related-pa
 
 #### Scenario: Audit log filter
 - **GIVEN** compliance on the audit log
-- **WHEN** the audit log is filtered by role, or searched for a person's name
+- **WHEN** the audit log is filtered by role, or searched for a person's email
 - **THEN** only matching entries are shown, paginated
+
+### Requirement: Real audit log screen for compliance
+The console SHALL offer a real (non-simulated) audit log screen, reading from `apps/api`'s `GET /audit-log`, reachable only by the compliance role, replacing the existing simulated Audit log screen's data source. It SHALL list every real audit-log entry for the tenant, newest first, filterable by actor role and by action, and searchable by actor email, action or case id.
+
+#### Scenario: Compliance opens the real audit log screen
+- **GIVEN** a signed-in compliance user
+- **WHEN** they open the audit log screen
+- **THEN** the screen shows real audit-log entries read from `apps/api`
+
+#### Scenario: A non-compliance user does not see the real audit log screen
+- **GIVEN** a staff user who is not compliance
+- **WHEN** they open the console's navigation
+- **THEN** the audit log route is not offered, and a direct request for it is refused
+
+#### Scenario: Filtering by role and action on the screen
+- **GIVEN** the real audit log screen showing entries from more than one actor role and action
+- **WHEN** compliance filters by role or by action
+- **THEN** the screen shows only the matching entries
+
+#### Scenario: An entry tied to a case links to the real case
+- **GIVEN** an audit-log entry whose detail carries an application id
+- **WHEN** compliance activates that row
+- **THEN** the screen navigates to that application's real case detail screen
 
 ### Requirement: Tenant configuration screens
 Credit risk and compliance SHALL see the configuration screens their role is granted: products and campaigns; workflows, approval matrix, templates and notifications; decisioning; AI models (behind the AI flag); integrations, users and tenant settings.
@@ -658,7 +681,7 @@ The console SHALL offer a real (non-simulated) consent records screen, reading f
 ### Requirement: Real booking queue screen for loan operations
 The console SHALL offer a real (non-simulated) booking queue screen, reading from `apps/api`, reachable only by `ops` and `opssup` roles. It SHALL be `ops` and `opssup`'s default landing screen. It SHALL list real `Booking` and `Pending checker` stage applications, let an `ops` user submit a ready application for booking, and let an `opssup` user check a submitted one. It SHALL also offer an exceptions section listing `Booking`-stage applications with a recorded failure (product, amount, tenor, failure reason, idempotency key, attempt count) with a retry action that resubmits using the application's existing idempotency key, and a reconciliation section showing bookings sent, accounts confirmed, open exceptions, and duplicates detected, computed fresh on load.
 
-Before submission, the screen SHALL show the real pre-booking checklist (approvals complete, documents signed, KYC valid within 12 months, disbursement account verified), computed live with no side effects, and SHALL disable submission until every item passes, naming the outstanding item when it does not.
+Before submission, the screen SHALL show the real pre-booking checklist (approvals complete, documents signed, KYC valid within 12 months, disbursement account verified), computed live with no side effects, and SHALL disable submission until every item passes, naming the outstanding item when it does not. The "approvals complete" item SHALL recognize an application as approved whenever it genuinely has an approved grade and terms - whether reached by a straight-through automated approval or by a human officer-recommend/approver-decide review - and SHALL NOT key off the original automated decision pipeline's own outcome field, which is never updated once a human reviews a case.
 
 #### Scenario: Ops submits a booking from the queue screen
 - **GIVEN** a signed-in `ops` user viewing a `Booking`-stage application with documents fully signed
@@ -709,6 +732,11 @@ Before submission, the screen SHALL show the real pre-booking checklist (approva
 - **GIVEN** a selected `Booking`-stage row with at least one failing checklist item
 - **WHEN** the `ops` user views the submit action
 - **THEN** it is disabled and names the outstanding item
+
+#### Scenario: A human-reviewed approval shows as approvals complete, not a false negative
+- **GIVEN** a `Booking`-stage application that was referred by the automated pipeline, then recommended by an officer and approved by an approver (not a straight-through auto-approval)
+- **WHEN** the `ops` user views its pre-booking checklist
+- **THEN** the "approvals complete" item passes, showing the actually-approved amount and tenor (the officer/approver's figures, not the originally-requested ones, when they differ)
 
 ### Requirement: Real application detail shows bureau/relationship data and a masked, revealable government ID
 The real application detail screen SHALL show the borrower's bureau score, trade lines, utilisation, delinquencies, deposit balance, monthly inflows, and existing-loans count, alongside the government ID masked by default. A "Reveal" action SHALL show the real, unmasked ID for the remainder of that page view.

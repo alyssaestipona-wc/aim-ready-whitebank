@@ -1,57 +1,105 @@
 "use client"
 
 import { Card, ListView, PageHeader, type ListFilterDef } from "@aim-ready/ui"
+import type { AuditLogListItem } from "@aim-ready/contracts"
 import { useRouter } from "next/navigation"
+import * as React from "react"
 
-import { useConsole } from "@/components/use-console"
-import { hrefFor } from "@/lib/access"
-import type { AuditEntry } from "@/mock"
+import { getAuditLog } from "@/mock/actions/audit-log"
 
-const distinct = (xs: string[]) => [...new Set(xs.filter(Boolean))].sort().map((v) => [v, v] as const)
-
-const KIND: Record<string, (w: string) => boolean> = {
-  decision: (w) => /Auto-|Referred|Recommended/.test(w),
-  approval: (w) => /Approved|override|Declined|Returned/i.test(w) && !/booking|rule set|published/i.test(w),
-  booking: (w) => /book|disburs|core/i.test(w),
-  config: (w) => /rule set|draft|published|automation|kill switch|module|drill|calendar/i.test(w),
-  access: (w) => /Signed in|Signed out|Refused|Revealed/.test(w),
+/** Known real `action` values this codebase's own `AuditLogService.record()` callers use - see apps/api/src/audit-log/README-equivalent doc comments on each call site. Anything else falls back to a humanized form of the raw action string, so a new action type never renders as a blank or broken label. */
+const ACTION_LABEL: Record<string, string> = {
+  government_id_revealed: "Revealed government ID",
+  government_id_reveal_refused: "Government ID reveal refused",
+  booking_submitted: "Booking submitted",
+  booking_checked: "Booking checked",
+  booking_check_failed: "Booking check failed",
+  branch_application_submitted: "Branch-assisted application submitted",
+  self_approval_blocked: "Self-approval blocked",
+  self_check_blocked: "Self-check blocked",
+  signature_request_resent: "Signature request resent",
+  permission_denied: "Permission denied",
 }
 
+function humanize(action: string): string {
+  return ACTION_LABEL[action] ?? action.replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())
+}
+
+function caseIdOf(detail: Record<string, unknown>): string | null {
+  const id = detail.applicationId
+  return typeof id === "string" ? id : null
+}
+
+/**
+ * CMP-1's real audit log screen - reads from `GET /audit-log` (apps/api),
+ * compliance-only, instead of the simulated `@/mock` store's `s.audit`
+ * array. Filter and search are client-side over the one fetched list, same
+ * convention `compliance/consent/page.tsx` (CMP-2) already uses.
+ */
 export default function AuditLogPage() {
-  const ctx = useConsole()
   const router = useRouter()
-  if (!ctx) return null
-  const { role, s } = ctx
-  const list = s.audit
-  const day = (a: AuditEntry) => (a.when || "").split(",")[0] ?? ""
-  const filters: ListFilterDef<AuditEntry>[] = [
-    { key: "role", label: "Role", options: distinct(list.map((a) => a.role)), test: (a, v) => a.role === v },
-    { key: "kind", label: "Action type", options: [["decision", "Decisions"], ["approval", "Approvals and overrides"], ["booking", "Booking"], ["config", "Configuration"], ["access", "Sign-in and access"]], test: (a, v) => !!KIND[v]?.(a.what) },
-    { key: "day", label: "Date", options: distinct(list.map(day)), test: (a, v) => day(a) === v },
+  const [state, setState] = React.useState<
+    { ok: true; data: AuditLogListItem[] } | { ok: false; error: string } | null
+  >(null)
+  const requestIdRef = React.useRef(0)
+
+  React.useEffect(() => {
+    const requestId = ++requestIdRef.current
+    getAuditLog().then((res) => {
+      if (requestId !== requestIdRef.current) return
+      setState(res)
+    })
+  }, [])
+
+  const description = "Every real action recorded by apps/api. Entries can’t be edited or deleted, and stay complete under any filter."
+
+  if (state === null) {
+    return (
+      <>
+        <PageHeader eyebrow="Compliance" title="Audit log" description={description} />
+        <p>Loading…</p>
+      </>
+    )
+  }
+  if (!state.ok) {
+    return (
+      <>
+        <PageHeader eyebrow="Compliance" title="Audit log" description={description} />
+        <p role="alert">{state.error}</p>
+      </>
+    )
+  }
+
+  const entries = state.data
+  const roles = [...new Set(entries.map((e) => e.actorRole))].sort().map((r) => [r, r] as const)
+  const actions = [...new Set(entries.map((e) => e.action))].sort().map((a) => [a, humanize(a)] as const)
+  const filters: ListFilterDef<AuditLogListItem>[] = [
+    { key: "role", label: "Role", options: roles, test: (e, v) => e.actorRole === v },
+    { key: "action", label: "Action", options: actions, test: (e, v) => e.action === v },
   ]
-  const target = (a: AuditEntry) => (a.target && s.apps.some((x) => x.id === a.target) ? hrefFor(`case:${a.target}`, role, s.flags) : null)
+
   return (
     <>
-      <PageHeader eyebrow="Compliance" title="Audit log" description="Every user, system and configuration action. Entries can’t be edited or deleted, and stay complete under any filter." />
+      <PageHeader eyebrow="Compliance" title="Audit log" description={description} />
       <Card>
         <ListView
           label="Audit log"
-          items={list}
+          items={entries}
           filters={filters}
           searchPlaceholder="Search person, action or case ID"
-          searchText={(a) => `${a.who} ${a.what} ${a.target} ${a.role}`}
-          rowKey={(a) => `${a.when}|${a.who}|${a.what}|${a.target}|${list.indexOf(a)}`}
-          onRowActivate={(a) => {
-            const href = target(a)
-            if (href) router.push(href)
+          searchText={(e) => `${e.actorEmail} ${humanize(e.action)} ${caseIdOf(e.detail) ?? ""}`}
+          rowKey={(e) => e.id}
+          onRowActivate={(e) => {
+            const caseId = caseIdOf(e.detail)
+            if (caseId) router.push(`/live-applications/${caseId}`)
           }}
           emptyMessage="No entries"
           columns={[
-            { header: "When", cell: (a) => <span className="mono">{a.when}</span> },
-            { header: "Who", cell: (a) => <b className="font-semibold text-strong">{a.who}</b> },
-            { header: "Role", cell: (a) => <small className="text-muted-foreground">{a.role}</small> },
-            { header: "Action", cell: (a) => a.what },
-            { header: "Target", cell: (a) => <span className="mono">{a.target}</span> },
+            { header: "When", cell: (e) => <span className="mono">{e.createdAt}</span> },
+            { header: "Who", cell: (e) => <b className="font-semibold text-strong">{e.actorEmail}</b> },
+            { header: "Role", cell: (e) => <small className="text-muted-foreground">{e.actorRole}</small> },
+            { header: "Action", cell: (e) => humanize(e.action) },
+            { header: "Case", cell: (e) => <span className="mono">{caseIdOf(e.detail) ?? "—"}</span> },
           ]}
         />
       </Card>

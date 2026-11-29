@@ -57,6 +57,17 @@ the audit-logged, deliberate-action shape explicit and separately
 testable, same pattern as `WF-4`'s own AC wording ("viewing the full
 number requires an explicit 'Reveal' action").
 
+**Who may reveal the government ID needs an explicit call, not a silent
+default**: the existing detail route's `@Roles(...STAFF_ROLES)` covers
+every staff role (branch, officer, approver, ops, opssup, risk,
+compliance), including front-line branch/ops roles, not just compliance/
+risk. This change reuses that same role set for the reveal endpoint
+rather than narrowing it, matching the existing simulated console's own
+Case-detail prototype (every staff role can reveal there too). **This is
+a PII-access-scope decision and needs an ADR**, recorded during
+implementation, stating this reuse-the-existing-role-set choice
+explicitly rather than leaving it implicit in the route decorator.
+
 ## Risks / Trade-offs
 
 - [Every borrower currently gets the identical fixed profile, same as
@@ -65,3 +76,39 @@ number requires an explicit 'Reveal' action").
 - [A simulated government ID is not real document-verified data] →
   Explicitly a simulated adapter output, same honesty standard as every
   other simulated field in this system.
+- [The simulated console's own Case-detail prototype expects a reveal to
+  also produce a visible history entry on the case page, not just a
+  backend audit-log row - today these are genuinely different
+  capabilities/datasets, so no conflict exists yet] → Flagged here as a
+  forward-pointer, not resolved now: the immediate next slice (wiring
+  this into the real backoffice screen) will need to decide whether a
+  reveal also needs to appear in the real `history`/`ActivityEvent`
+  array, not just the audit log. Out of scope for this change.
+
+## Migration Plan
+
+New TypeORM migration, following the exact pattern already established
+by `1795853500000-AddConsentChannel.ts` for adding a NOT NULL column to a
+table with existing rows: add all 8 columns nullable first, `UPDATE` every
+existing row to a deterministic backfill value, then `ALTER COLUMN ...
+SET NOT NULL`. Backfill values (applied only to rows that predate this
+migration - every row created afterward gets real values from
+`simulateNewBorrowerProfile()` directly):
+- `bureau_score`: the same fixed mid-range value `simulateNewBorrowerProfile()`
+  now generates for new registrants (consistency over inventing a
+  different historical default).
+- `trade_lines`, `delinquencies`, `existing_loans`: `0` (the honest
+  "unknown, treat as a clean thin file" default - matches `sanctions`/
+  `defaulted`'s own existing "optimistic-absent-evidence" convention).
+- `utilisation_pct`: `0`.
+- `deposit_balance`, `monthly_inflows`: `0` (centavos) - explicitly a
+  placeholder for pre-existing rows, not a claim those borrowers have no
+  money; documented as such in the migration's own comment, same honesty
+  standard the consent-channel migration's own backfill comment used.
+- `government_id_number`: the same simulated, deterministic format
+  (derived from the borrower's own id) used for every new row, applied
+  retroactively so no existing row is left without one.
+This is additive and non-breaking against the full existing test suite
+(confirmed by the same reasoning `AddConsentChannel`'s own migration
+plan used). Rollback: drop all 8 columns; no data loss risk since the
+feature is net-new.

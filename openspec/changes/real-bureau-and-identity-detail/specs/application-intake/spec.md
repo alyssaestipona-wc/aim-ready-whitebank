@@ -38,7 +38,7 @@ A staff user SHALL be able to retrieve one application belonging to their own te
 #### Scenario: The government ID is masked by default
 - **GIVEN** a staff user and an application in their own tenant
 - **WHEN** they request that application's detail
-- **THEN** the response includes the government ID masked, showing only its last 4 digits
+- **THEN** the response includes the government ID masked in the exact format `•••• •••• 1234`, with only the last 4 characters visible
 
 ## ADDED Requirements
 

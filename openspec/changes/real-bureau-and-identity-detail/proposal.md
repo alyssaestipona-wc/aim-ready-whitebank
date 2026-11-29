@@ -28,8 +28,11 @@ simulated data first, wire the consumer screen as an immediate follow-up.
   thin-file new registrant with no banking history: low trade lines, zero
   delinquencies, modest deposit/inflows, zero existing loans).
 - Staff application detail (`findOneForTenant()`) gains a `borrowerProfile`
-  section: the bureau-detail and relationship fields, plus the government
-  ID *masked* by default (last 4 digits visible, e.g. `•••• •••• 1234`).
+  section: `bureauScore: number`, `tradeLines: number`, `utilisationPct:
+  number` (0-100), `delinquencies: number`, `depositBalance`/
+  `monthlyInflows: number` (centavos), `existingLoans: number`, plus the
+  government ID *masked* by default in the exact format `•••• •••• 1234`
+  (last 4 characters visible, every other character replaced with `•`).
 - New `GET /applications/:id/government-id` (staff-only, same role set as
   the existing detail read): returns the borrower's real, unmasked
   government ID for a staff caller who can already view that application.
@@ -43,6 +46,13 @@ simulated data first, wire the consumer screen as an immediate follow-up.
 - Real bureau provider integration, real document OCR, or any real
   external identity-verification service - all simulated, per this
   session's established adapter-isolation principle.
+- Whether a reveal also needs to appear in the real `history`/
+  `ActivityEvent` array (not just the audit log) - the simulated
+  console's own Case-detail prototype expects a reveal to show as a
+  history entry on the case page itself. Today these are genuinely
+  different capabilities/datasets, so no conflict exists yet - this
+  change only writes the audit-log entry. The next slice (screen wiring)
+  needs to decide this explicitly, not rediscover it mid-implementation.
 
 ## Capabilities
 

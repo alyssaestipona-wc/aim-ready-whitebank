@@ -22,8 +22,8 @@ export const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL ?? "http://loca
 export const TODAY = "27 Nov"
 
 export const USERS: Record<RoleKey, StaffUser> = {
-  branch: { id: "branch", email: "branchofficer@kalinawbank.ph", name: "Bea Santiago", init: "BS", title: "Branch officer", unit: "Makati Ayala branch", land: "queues" },
-  officer: { id: "officer", email: "loanofficer@kalinawbank.ph", name: "Miguel Ramos", init: "MR", title: "Loan officer", unit: "Consumer credit · Metro Manila", land: "queues" },
+  branch: { id: "branch", email: "branchofficer@kalinawbank.ph", name: "Bea Santiago", init: "BS", title: "Branch officer", unit: "Makati Ayala branch", land: "live-apps" },
+  officer: { id: "officer", email: "loanofficer@kalinawbank.ph", name: "Miguel Ramos", init: "MR", title: "Loan officer", unit: "Consumer credit · Metro Manila", land: "live-apps" },
   approver: { id: "approver", email: "approver@kalinawbank.ph", name: "Teresa Lim", init: "TL", title: "Approver", unit: "Authority ₱1,000,000 · grades A–C", land: "approvals", limit: toCentavos(1000000), grades: ["A", "B", "C"] },
   ops: { id: "ops", email: "loanops@kalinawbank.ph", name: "Paolo Reyes", init: "PR", title: "Loan operations", unit: "Credit administration · maker", land: "booking" },
   opssup: { id: "opssup", email: "opssupervisor@kalinawbank.ph", name: "Celine Uy", init: "CU", title: "Loan operations supervisor", unit: "Booking checker", land: "booking", base: "ops" },

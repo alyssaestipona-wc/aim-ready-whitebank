@@ -28,7 +28,7 @@ const redirectTo = (res: Response) => res.headers.get("location")
 
 /** One allowed and one forbidden route per role, from the prototype's NAV. */
 const CASES: Array<[SessionRole, string, string]> = [
-  ["branch", "/queues", "/compliance/audit"],
+  ["branch", "/live-applications", "/compliance/audit"],
   ["officer", "/applications/new", "/booking"],
   ["approver", "/live-approvals", "/applications/new"],
   ["ops", "/booking", "/live-approvals"],
@@ -54,7 +54,7 @@ describe("proxy", () => {
   })
 
   it("redirects a request with an invalid or unsigned token", () => {
-    const res = new NextRequest(new URL("/queues", "http://localhost:3001"), { headers: { cookie: "wbl_staff_session=officer" } })
+    const res = new NextRequest(new URL("/live-applications", "http://localhost:3001"), { headers: { cookie: "wbl_staff_session=officer" } })
     expect(redirectTo(proxy(res))).toBe("http://localhost:3001/sign-in")
   })
 
@@ -65,7 +65,7 @@ describe("proxy", () => {
     const header = base64url(JSON.stringify({ alg: "HS256", typ: "JWT" }))
     const body = base64url(JSON.stringify({ sub: "juan", tenantId: "kalinaw", appScope: "borrower", role: "borrower", email: "juan.delacruz@email.com", typ: "session", iat, exp: iat + 3600 }))
     const borrowerToken = `${header}.${body}.${createHmac("sha256", secret).update(`${header}.${body}`).digest("base64url")}`
-    const res = new NextRequest(new URL("/queues", "http://localhost:3001"), { headers: { cookie: `wbl_staff_session=${borrowerToken}` } })
+    const res = new NextRequest(new URL("/live-applications", "http://localhost:3001"), { headers: { cookie: `wbl_staff_session=${borrowerToken}` } })
     expect(redirectTo(proxy(res))).toBe("http://localhost:3001/sign-in")
   })
 

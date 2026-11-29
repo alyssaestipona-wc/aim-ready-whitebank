@@ -11,7 +11,7 @@ describe("denied screen", () => {
     setup("branch", "/compliance/audit")
     renderWithToasts(<DeniedNotice />)
     expect(screen.getByRole("heading", { name: "You don’t have access to this" })).toBeInTheDocument()
-    expect(screen.getByRole("link", { name: "Go to my work" })).toHaveAttribute("href", "/queues")
+    expect(screen.getByRole("link", { name: "Go to my work" })).toHaveAttribute("href", "/live-applications")
     await waitFor(() => expect(getState().audit[0]?.what).toContain('Refused: requested "audit"'))
     expect(getState().audit[0]?.who).toBe("Bea Santiago")
   })

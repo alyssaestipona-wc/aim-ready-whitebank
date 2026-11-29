@@ -46,13 +46,9 @@ import {
  * plus this helper is what actually asserts "exactly one won" regardless of
  * which way the loser's own call happened to resolve.
  */
-async function countWon(
-  calls: Promise<{ ok: boolean }>[],
-): Promise<number> {
+async function countWon(calls: Promise<{ ok: boolean }>[]): Promise<number> {
   const settled = await Promise.allSettled(calls);
-  return settled.filter(
-    (s) => s.status === 'fulfilled' && s.value.ok,
-  ).length;
+  return settled.filter((s) => s.status === 'fulfilled' && s.value.ok).length;
 }
 
 /**

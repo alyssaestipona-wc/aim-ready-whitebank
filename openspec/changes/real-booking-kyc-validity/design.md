@@ -40,3 +40,8 @@ change, not required to close this gap honestly.
   an approximation] → Explicitly named as such in the requirement text
   itself ("the point at which real eKYC happens"), not presented as a
   stronger guarantee than it is.
+
+**Worth an ADR**: treating registration time as a proxy for a compliance
+gate (KYC validity) is a reusable pattern, not a one-off implementation
+detail - record it in `docs/adr/` during implementation, same as
+ADR-0006's comparably narrow-scoped decision.

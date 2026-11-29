@@ -5,9 +5,11 @@
 `packages/core` has 3 simulated functions (`simulateDecision`,
 `simulateNewBorrowerProfile`, `simulateBankStatementAnalysis`); `apps/api`
 has 1 class-based adapter (`CoreBankingService`). None declares a `mode`
-anywhere - confirmed via grep for `mode`/`'simulated'`/`sandbox` across
-`apps/api/src` (non-test) returning zero hits. See proposal.md - Why,
-Non-goals.
+anywhere - confirmed via grep for a `'simulated'`/`"simulated"` string
+literal, a `sandbox` identifier, or `mode` used as an identifier/property
+across `apps/api/src` (non-test): zero hits for all three (a bare
+keyword grep for the word "simulated" alone returns many prose-comment
+hits, none of them a typed value). See proposal.md - Why, Non-goals.
 
 ## Goals / Non-Goals
 
@@ -34,6 +36,28 @@ the separate, additive claim that its mode is declared and reads
 simulated provider" the AC asks for, without re-testing behavior already
 covered.
 
+**This change satisfies IH-5's AC literally, not in full spirit, and that
+gap is deliberate, not accidental.** The AC's own wording asks for "the
+same adapter interface... whether the mode is simulated, sandbox or
+live" and "a conformance test suite... per category" - read generously,
+that implies real mode-driven behavior switching and a per-category
+suite. This change delivers neither: a static mode label per adapter (no
+adapter actually switches behavior by mode) and one shared cross-adapter
+test (not a suite scoped per category). This is the smallest honest slice
+given no real sandbox/live provider exists yet for anything to switch
+to or test against - building a real switching mechanism now would be
+speculative generality for providers that don't exist. **An ADR is
+needed later**, when the first real sandbox or live adapter is actually
+built, to decide how adapters genuinely switch behavior by mode and what
+a true per-category conformance suite looks like - this change is
+explicitly not that decision, only the typed-label groundwork for it.
+
 ## Risks / Trade-offs
 
-- [None] - purely additive typing with no behavior change.
+- [None behaviorally] - purely additive typing with no behavior change.
+- [The new "every adapter currently runs in simulated mode" requirement
+  will go stale the moment any real sandbox/live adapter ships] →
+  Expected and intentional: a future change introducing a real
+  sandbox/live provider updates that requirement (and is exactly the
+  moment the ADR above gets written), not something this change needs to
+  guard against now.

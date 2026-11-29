@@ -15,7 +15,7 @@ Every adapter that reaches an external service (bureau/eKYC, bank-statement anal
 - **THEN** each one is exactly one of `simulated`, `sandbox`, or `live`, using the same shared type
 
 ### Requirement: Every adapter currently runs in simulated mode
-Since no real provider contract has been signed for any external service yet, every adapter's declared mode SHALL currently read `simulated`.
+Since no real provider contract has been signed for any external service yet, every adapter's declared mode SHALL currently read `simulated`. This requirement describes the current state and SHALL be updated by whichever future change introduces the first real sandbox or live adapter.
 
 #### Scenario: A conformance check confirms every adapter is simulated today
 - **GIVEN** every adapter currently shipped in this system

@@ -8,9 +8,15 @@ sandbox or live" and "a conformance test suite... per category." Every
 adapter this codebase has built (`simulateDecision`, `simulateNewBorrower-
 Profile`, `simulateBankStatementAnalysis` in `packages/core`; `CoreBanking-
 Service` in `apps/api`) is simulated-only today with no literal mode
-concept anywhere in source - confirmed via grep. Per-adapter tests already
-exist and functionally validate each simulated provider, but the "mode"
-abstraction the AC names is genuinely absent, not just undocumented.
+concept anywhere in source - confirmed via grep for a `'simulated'`/
+`"simulated"` string literal, a `sandbox` identifier, or `mode` used as an
+identifier/property across `apps/api/src` (non-test): zero hits for all
+three. (A bare keyword grep for the word "simulated" alone returns many
+hits, but every one is prose inside a comment, e.g. "a simulated
+provider" - never a typed value.) Per-adapter tests already exist and
+functionally validate each simulated provider, but the "mode" abstraction
+the AC names is genuinely absent as a typed concept, not just
+undocumented.
 
 ## What Changes
 
@@ -42,6 +48,14 @@ abstraction the AC names is genuinely absent, not just undocumented.
 - `integration-hub`: the adapter-mode interface every external-service
   adapter in this system declares and is checked against, independent of
   any one adapter's own domain logic.
+
+### Modified Capabilities
+- `core-banking`: `CoreBankingService` (an implementation file this
+  capability already owns) gains a `mode` getter. No `core-banking/spec.md`
+  delta is included - the getter is a non-behavioral, read-only reflection
+  property (no input, no side effect, no change to any of core-banking's
+  own existing requirements) and the behavior it describes belongs to the
+  new `integration-hub` capability's own requirements instead.
 
 ## Impact
 

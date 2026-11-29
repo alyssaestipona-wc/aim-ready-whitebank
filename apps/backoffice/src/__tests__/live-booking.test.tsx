@@ -8,6 +8,7 @@ import { renderWithToasts, setup } from "./helpers"
 
 const BOOKING_ITEM = {
   id: "app-booking-1",
+  applicantName: "Juan Dela Cruz",
   productCode: "PL",
   amount: 15_000_000,
   tenor: 24,
@@ -15,6 +16,7 @@ const BOOKING_ITEM = {
   outcome: "approve",
   grade: "A",
   assigneeId: null,
+  referralReason: "",
   slaHoursLeft: null,
 }
 

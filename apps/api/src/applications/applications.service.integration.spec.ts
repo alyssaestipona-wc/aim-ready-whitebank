@@ -4154,6 +4154,75 @@ describe('ApplicationsService (integration)', () => {
       expect(rows.map((r) => r.id)).toEqual([unassigned.id]);
     });
 
+    it('lists Review and Info-requested stage applications tenant-wide under the team filter, regardless of assignee', async () => {
+      const otherOfficerId = '33333333-3333-3333-3333-333333333333';
+      const review = await openApp({ productCode: 'PL' });
+      const infoRequested = await openApp({
+        productCode: 'SL',
+        stage: 'Info requested' as const,
+        assigneeId: otherOfficerId,
+      });
+      // A third app in e.g. Approval (not in the team pool) can't be added
+      // here too: idx_applications_open_per_product allows only one
+      // open-stage row per (borrower, product), and both products are
+      // already used above. The stage boundary itself is covered by the
+      // "refuses a team-queue request with a stage filter outside the team
+      // pool" test below.
+      const rows = await service.findAllForTenant(user(), { queue: 'team' });
+      expect(rows.map((r) => r.id).sort()).toEqual(
+        [review.id, infoRequested.id].sort(),
+      );
+    });
+
+    it('refuses a team-queue request with a stage filter outside the team pool', async () => {
+      await expect(
+        service.findAllForTenant(user(), { queue: 'team', stage: 'Approval' }),
+      ).rejects.toBeInstanceOf(BadRequestException);
+    });
+
+    it('allows a team-queue request narrowed to one of its own stages', async () => {
+      const review = await openApp({ productCode: 'PL' });
+      await openApp({ productCode: 'SL', stage: 'Info requested' as const });
+      const rows = await service.findAllForTenant(user(), {
+        queue: 'team',
+        stage: 'Review',
+      });
+      expect(rows.map((r) => r.id)).toEqual([review.id]);
+    });
+
+    it('resolves the real applicant name and referral reason on every list row', async () => {
+      const app = await openApp({
+        decision: {
+          outcome: 'refer',
+          grade: 'A',
+          trigger: 'Thin bureau file',
+        } as never,
+      });
+      const rows = await service.findAllForTenant(user(), {});
+      const row = rows.find((r) => r.id === app.id)!;
+      expect(row.applicantName).toBe('Test Borrower');
+      expect(row.referralReason).toBe('Thin bureau file');
+    });
+
+    it('reports real queue counts (mine, team, unassigned, pastSla, bankWideOpen)', async () => {
+      // Deltas, not absolute totals: `team`/`unassigned`/`bankWideOpen` are
+      // genuinely tenant-wide counts, so they must tolerate any unrelated
+      // row already in this shared tenant (including this suite's own
+      // documented, pre-existing cross-run DB pollution) the same way
+      // every other list-shape assertion in this file does by checking
+      // specific ids rather than array length.
+      const before = await service.queueCounts(user());
+      await openApp({ productCode: 'PL', assigneeId: borrowerId }); // mine, also in the team pool
+      await openApp({ productCode: 'SL' }); // unassigned, also in the team pool
+      await openApp({ productCode: 'PL', stage: 'Disbursed' as const }); // not open, not team - shares PL, fine (Disbursed isn't constrained)
+      const after = await service.queueCounts(user());
+      expect(after.mine - before.mine).toBe(1);
+      expect(after.team - before.team).toBe(2);
+      expect(after.unassigned - before.unassigned).toBe(1);
+      expect(after.bankWideOpen - before.bankWideOpen).toBe(2);
+      expect(after.pastSla - before.pastSla).toBe(0);
+    });
+
     it('picks an unassigned Review-stage application, recording the assignee and time', async () => {
       const app = await openApp();
       const result = await service.pick(user(), app.id);

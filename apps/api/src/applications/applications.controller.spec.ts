@@ -39,6 +39,7 @@ describe('ApplicationsController roles', () => {
     expect(rolesOf(proto.list)).toEqual(STAFF_ROLES);
     expect(rolesOf(proto.detail)).toEqual(STAFF_ROLES);
     expect(rolesOf(proto.governmentId)).toEqual(STAFF_ROLES);
+    expect(rolesOf(proto.queueCounts)).toEqual(STAFF_ROLES);
   });
 
   it('leaves create/close/mine/disclosure/loan borrower-only at the class level', () => {

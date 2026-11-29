@@ -156,7 +156,7 @@ export class ApplicationsController {
   ): Promise<StaffApplicationListItem[]> {
     const user = req.user!;
     return this.applications.findAllForTenant(
-      { sub: user.sub, tenantId: user.tenantId },
+      { sub: user.sub, tenantId: user.tenantId, role: user.role },
       query,
     );
   }
@@ -169,6 +169,7 @@ export class ApplicationsController {
     return this.applications.queueCounts({
       sub: user.sub,
       tenantId: user.tenantId,
+      role: user.role,
     });
   }
 

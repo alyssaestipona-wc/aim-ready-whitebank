@@ -50,6 +50,8 @@ const SEED_ACCOUNTS: {
   name: string;
   appScope: AppScope;
   role: Role;
+  /** Only the `branch` role has one - see `UserEntity.branch`'s own doc comment. */
+  branch?: string;
 }[] = [
   {
     email: 'juan.delacruz@email.com',
@@ -68,6 +70,7 @@ const SEED_ACCOUNTS: {
     name: 'Bea Santiago',
     appScope: 'staff',
     role: 'branch',
+    branch: 'Makati Ayala',
   },
   {
     email: 'loanofficer@kalinawbank.ph',
@@ -133,6 +136,7 @@ export async function seed(dataSource = AppDataSource): Promise<void> {
             appScope: account.appScope,
             role: account.role,
             name: account.name,
+            branch: account.branch ?? null,
           }),
         );
       }

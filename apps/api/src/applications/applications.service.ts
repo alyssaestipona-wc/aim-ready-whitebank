@@ -2693,6 +2693,18 @@ export class ApplicationsService {
       };
     }
 
+    const accountVerification =
+      await this.coreBanking.verifyDisbursementAccount(
+        user.tenantId,
+        application.borrowerId,
+      );
+    if (!accountVerification.ok) {
+      return {
+        ok: false,
+        error: `Disbursement account could not be verified: ${accountVerification.reason}`,
+      };
+    }
+
     const booking: BookingState = {
       idempotencyKey: dto.idempotencyKey,
       submittedBy: user.sub,

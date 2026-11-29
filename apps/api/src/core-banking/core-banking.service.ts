@@ -166,6 +166,40 @@ export class CoreBankingService {
     return { ok: true, account: this.toLoanAccount(saved) };
   }
 
+  /**
+   * BKG-1's pre-booking disbursement-account-verification checklist item.
+   * Simulated, deterministic: confirms the adapter can currently resolve a
+   * disbursement destination for this borrower - the same `SIM-<borrowerId>`
+   * value `createAccount()` already derives as `disbTo` - without creating
+   * an account. Fails exactly when the tenant's `coreBankingDown` simulated
+   * outage flag is on, the same condition `createAccount()` already checks,
+   * so an outage is discoverable at submission time instead of only at the
+   * checker step (BKG-4). Never presented as confirming a real account - see
+   * design.md of `real-disbursement-account-verification`.
+   */
+  async verifyDisbursementAccount(
+    tenantId: string,
+    borrowerId: string,
+  ): Promise<{ ok: true; accountRef: string } | { ok: false; reason: string }> {
+    let config: { coreBankingDown: boolean };
+    try {
+      config = await this.tenantConfig.get(tenantId);
+    } catch (err) {
+      this.logger.error(
+        'Disbursement account verification failed: tenant config unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('core_banking_service_unavailable');
+    }
+    if (config.coreBankingDown) {
+      return {
+        ok: false,
+        reason: 'Core banking is currently unavailable. Try again later.',
+      };
+    }
+    return { ok: true, accountRef: `SIM-${borrowerId}` };
+  }
+
   async getAccount(
     tenantId: string,
     applicationId: string,

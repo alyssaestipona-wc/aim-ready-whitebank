@@ -2,6 +2,7 @@ import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
 import { ApplicationEntity } from './application.entity';
+import { ApplicationDraftEntity } from './application-draft.entity';
 import { ConsentEntity } from './consent.entity';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
 import { ApplicationsController } from './applications.controller';
@@ -16,6 +17,7 @@ import { UserEntity } from '../users/user.entity';
   imports: [
     TypeOrmModule.forFeature([
       ApplicationEntity,
+      ApplicationDraftEntity,
       ConsentEntity,
       BorrowerProfileEntity,
       UserEntity,

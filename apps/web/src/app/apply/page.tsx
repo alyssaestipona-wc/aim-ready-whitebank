@@ -10,7 +10,7 @@ import { BwCard, BwList, CheckRow, ErrorNote, PageSkeleton, PageTitle, SectionLa
 import { CtaLink, StatusPillFor } from "@/components/status-view"
 import { actions, plainStatus, PRODUCTS, PURPOSES, TENOR_CHOICES, useBorrowerState, type ApplicationForm, type Borrower, type ProductCode } from "@/mock"
 import { applySchema, type ApplyValues } from "@/mock/schemas"
-import { estimate as fetchEstimate } from "@/lib/applications"
+import { estimate as fetchEstimate, getDraft, saveDraft } from "@/lib/applications"
 
 const CONSENTS = [
   ["consentCredit", "I allow Kalinaw Bank to check my credit history with a credit bureau."],
@@ -61,6 +61,56 @@ function ApplyForm({ borrower }: { borrower: Borrower }) {
     }
   }, [v.product, amountC, v.tenor, amountTenorValid])
   const estimatedMonthly = amountTenorValid ? fetchedEstimate : null
+
+  // Resume: load the caller's own saved draft once on mount and prefill the
+  // form if one exists. `draftLoaded` gates autosave below so the very
+  // first render's default values can't overwrite a draft before it's
+  // read back.
+  const [draftLoaded, setDraftLoaded] = React.useState(false)
+  React.useEffect(() => {
+    let cancelled = false
+    getDraft(form.getValues("product")).then((r) => {
+      if (cancelled) return
+      if (r.ok && r.data.ok && r.data.draft) {
+        const d = r.data.draft
+        if (d.amount !== null) form.setValue("amount", fromCentavos(d.amount))
+        if (d.tenor !== null) form.setValue("tenor", d.tenor)
+        if (d.income !== null) form.setValue("income", fromCentavos(d.income))
+        if (d.obligations !== null) form.setValue("obligations", fromCentavos(d.obligations))
+        if (d.purpose !== null) form.setValue("purpose", d.purpose)
+        if (d.consentCredit !== null) form.setValue("consentCredit", d.consentCredit)
+        if (d.consentData !== null) form.setValue("consentData", d.consentData)
+        if (d.consentTerms !== null) form.setValue("consentTerms", d.consentTerms)
+      }
+      setDraftLoaded(true)
+    })
+    return () => {
+      cancelled = true
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
+
+  // Autosave: fires immediately on each change, only once the initial
+  // draft load above has settled, and never once a real submission is
+  // underway or has succeeded (a submitted application already clears its
+  // own draft server-side - nothing left here to overwrite it with). No
+  // wall-clock debounce here deliberately - real-loan-calculator's own
+  // apply-form change hit a race between a `setTimeout` debounce and this
+  // test file's `mockRejectedValueOnce` queue under real timers; an
+  // immediate, promise-ordered call avoids that same class of flakiness.
+  React.useEffect(() => {
+    if (!draftLoaded || running || resultId) return
+    void saveDraft(v.product, {
+      amount: v.amount === null ? undefined : toCentavos(v.amount),
+      tenor: v.tenor,
+      income: v.income === null ? undefined : toCentavos(v.income),
+      obligations: v.obligations === null ? undefined : toCentavos(v.obligations),
+      purpose: v.purpose || undefined,
+      consentCredit: v.consentCredit,
+      consentData: v.consentData,
+      consentTerms: v.consentTerms,
+    })
+  }, [draftLoaded, running, resultId, v.product, v.amount, v.tenor, v.income, v.obligations, v.purpose, v.consentCredit, v.consentData, v.consentTerms])
 
   if (running) {
     return (

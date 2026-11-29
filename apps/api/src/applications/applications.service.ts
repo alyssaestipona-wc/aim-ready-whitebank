@@ -32,6 +32,7 @@ import {
   type Outcome,
 } from '@aim-ready/core';
 
+import { ApplicationDraftEntity } from './application-draft.entity';
 import { BorrowerProfileEntity } from './borrower-profile.entity';
 import {
   ApplicationEntity,
@@ -55,6 +56,7 @@ import type { AcceptOfferDto } from './dto/accept-offer.dto';
 import type { EstimateDto } from './dto/estimate.dto';
 import type { SignDocumentsDto } from './dto/sign-documents.dto';
 import type { SubmitBookingDto } from './dto/submit-booking.dto';
+import type { SaveApplicationDraftDto } from './dto/save-application-draft.dto';
 import {
   PRODUCTS,
   POLICY,
@@ -394,6 +396,43 @@ function slaHoursLeft(
   return Math.round(budget - elapsedHours);
 }
 
+export type ApplicationDraftFields = {
+  amount: number | null;
+  tenor: number | null;
+  income: number | null;
+  obligations: number | null;
+  purpose: string | null;
+  consentCredit: boolean | null;
+  consentData: boolean | null;
+  consentTerms: boolean | null;
+};
+
+const DRAFT_EXPIRY_DAYS = 30;
+
+/**
+ * Computed on read, same principle as `slaHoursLeft()` - never swept by a
+ * background job (none exists in this codebase). Measured from
+ * `updatedAt`, not `createdAt`: an actively-edited draft's clock resets on
+ * every autosave.
+ */
+function isDraftExpired(updatedAt: Date): boolean {
+  const ageMs = Date.now() - updatedAt.getTime();
+  return ageMs > DRAFT_EXPIRY_DAYS * 24 * 60 * 60 * 1000;
+}
+
+function toDraftFields(row: ApplicationDraftEntity): ApplicationDraftFields {
+  return {
+    amount: row.amount,
+    tenor: row.tenor,
+    income: row.income,
+    obligations: row.obligations,
+    purpose: row.purpose,
+    consentCredit: row.consentCredit,
+    consentData: row.consentData,
+    consentTerms: row.consentTerms,
+  };
+}
+
 @Injectable()
 export class ApplicationsService {
   private readonly logger = new Logger(ApplicationsService.name);
@@ -407,6 +446,8 @@ export class ApplicationsService {
     private readonly profiles: Repository<BorrowerProfileEntity>,
     @InjectRepository(UserEntity)
     private readonly users: Repository<UserEntity>,
+    @InjectRepository(ApplicationDraftEntity)
+    private readonly drafts: Repository<ApplicationDraftEntity>,
     private readonly dataSource: DataSource,
     private readonly tenantConfig: TenantConfigService,
     private readonly auditLog: AuditLogService,
@@ -446,6 +487,73 @@ export class ApplicationsService {
       ok: true,
       monthlyPayment: monthlyPayment(dto.amount, dto.tenor, GRADE_RATE.C),
     };
+  }
+
+  /**
+   * Autosave - upserts the caller's own draft for `product` in place (one
+   * row per borrower per product, never stacked). Every field is optional
+   * and unvalidated against product limits - a draft is explicitly
+   * pre-validation; `submitApplication()`'s own strict checks are
+   * unchanged and still the only gate a real application passes through.
+   */
+  async saveDraft(
+    borrowerId: string,
+    tenantId: string,
+    product: string,
+    dto: SaveApplicationDraftDto,
+  ): Promise<ApplicationDraftFields> {
+    if (!(product in PRODUCTS)) {
+      throw new BadRequestException(`Unknown product: ${product}.`);
+    }
+    let row: ApplicationDraftEntity;
+    try {
+      row = await this.drafts.save(
+        this.drafts.create({
+          tenantId,
+          borrowerId,
+          productCode: product,
+          amount: dto.amount ?? null,
+          tenor: dto.tenor ?? null,
+          income: dto.income ?? null,
+          obligations: dto.obligations ?? null,
+          purpose: dto.purpose ?? null,
+          consentCredit: dto.consentCredit ?? null,
+          consentData: dto.consentData ?? null,
+          consentTerms: dto.consentTerms ?? null,
+        }),
+      );
+    } catch (err) {
+      this.logger.error('Draft save failed: store unreachable', err as Error);
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    return toDraftFields(row);
+  }
+
+  /**
+   * Resume - returns the caller's own draft for `product`, or `null` if
+   * none exists or it is past its 30-day (configurable) expiry. Expiry is
+   * computed on read, never swept by a background job - see
+   * `isDraftExpired()`.
+   */
+  async getDraft(
+    borrowerId: string,
+    tenantId: string,
+    product: string,
+  ): Promise<ApplicationDraftFields | null> {
+    if (!(product in PRODUCTS)) {
+      throw new BadRequestException(`Unknown product: ${product}.`);
+    }
+    let row: ApplicationDraftEntity | null;
+    try {
+      row = await this.drafts.findOne({
+        where: { tenantId, borrowerId, productCode: product },
+      });
+    } catch (err) {
+      this.logger.error('Draft read failed: store unreachable', err as Error);
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!row || isDraftExpired(row.updatedAt)) return null;
+    return toDraftFields(row);
   }
 
   /**
@@ -578,6 +686,14 @@ export class ApplicationsService {
               }),
             ),
           );
+          // A submitted application is never left shadowed by a stale
+          // draft a borrower could "resume" into a duplicate - cleared in
+          // the same transaction, success path only.
+          await manager.delete(ApplicationDraftEntity, {
+            tenantId,
+            borrowerId,
+            productCode: dto.product,
+          });
           return application.id;
         },
       );

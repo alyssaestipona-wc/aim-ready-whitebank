@@ -52,6 +52,7 @@ import type { DecideApplicationDto } from './dto/decide-application.dto';
 import type { RequestInfoDto } from './dto/request-info.dto';
 import type { RecommendApplicationDto } from './dto/recommend-application.dto';
 import type { AcceptOfferDto } from './dto/accept-offer.dto';
+import type { EstimateDto } from './dto/estimate.dto';
 import type { SignDocumentsDto } from './dto/sign-documents.dto';
 import type { SubmitBookingDto } from './dto/submit-booking.dto';
 import {
@@ -117,6 +118,15 @@ export type SessionUser = {
 export type CreateApplicationResult =
   | { ok: true; applicationId: string; decision: DecisionRecord }
   | { ok: false; error: string };
+
+/**
+ * INT-1's real pre-application calculator. Stateless and unauthenticated -
+ * no grade exists before an application is scored, so the figure uses
+ * `GRADE_RATE.C` (mid-tier) as a fixed, honestly-labeled illustrative rate,
+ * never a per-applicant real one. See `real-loan-calculator`'s design.md.
+ */
+export type EstimateResult =
+  { ok: true; monthlyPayment: number } | { ok: false; error: string };
 
 export type StaffApplicationListItem = {
   id: string;
@@ -408,6 +418,34 @@ export class ApplicationsService {
     dto: CreateApplicationDto,
   ): Promise<CreateApplicationResult> {
     return this.submitApplication(user.sub, user.tenantId, dto);
+  }
+
+  /**
+   * Stateless and unauthenticated - no application, draft, or any other
+   * row is created. Reuses `PRODUCTS`' real limits (same values
+   * `submitApplication()`'s own validation reads) and the real
+   * `monthlyPayment()` calculation, with `GRADE_RATE.C` as a fixed
+   * illustrative rate since no grade exists before an application is
+   * scored. See `EstimateResult`.
+   */
+  estimate(dto: EstimateDto): EstimateResult {
+    const product = PRODUCTS[dto.product];
+    if (dto.amount < product.min || dto.amount > product.max) {
+      return {
+        ok: false,
+        error: `Enter an amount between ${formatPeso(product.min)} and ${formatPeso(product.max)}.`,
+      };
+    }
+    if (dto.tenor < product.tenorMin || dto.tenor > product.tenorMax) {
+      return {
+        ok: false,
+        error: `Enter a term between ${product.tenorMin} and ${product.tenorMax} months.`,
+      };
+    }
+    return {
+      ok: true,
+      monthlyPayment: monthlyPayment(dto.amount, dto.tenor, GRADE_RATE.C),
+    };
   }
 
   /**

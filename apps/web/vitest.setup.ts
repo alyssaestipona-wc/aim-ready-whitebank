@@ -1,10 +1,10 @@
 import "@testing-library/jest-dom/vitest"
 import { cleanup } from "@testing-library/react"
-import { simulateDecision } from "@aim-ready/core"
+import { monthlyPayment, simulateDecision } from "@aim-ready/core"
 import * as React from "react"
 import { afterEach, vi } from "vitest"
 
-import { BORROWERS, DEMO_PASSWORD, POLICY } from "./src/mock/config"
+import { BORROWERS, DEMO_PASSWORD, GRADE_RATE, POLICY, PRODUCTS } from "./src/mock/config"
 import type { ProductCode } from "./src/mock/types"
 import { nav } from "./src/test/nav"
 
@@ -41,6 +41,13 @@ vi.stubGlobal(
     }
     if (/\/applications\/.+\/close$/.test(String(url))) {
       return json({ ok: true })
+    }
+    if (String(url).endsWith("/calculator/estimate")) {
+      const dto = JSON.parse(String(init?.body ?? "{}")) as { product: ProductCode; amount: number; tenor: number }
+      const product = PRODUCTS[dto.product]
+      if (dto.amount < product.min || dto.amount > product.max) return json({ ok: false, error: `Enter an amount between ${product.min} and ${product.max}.` })
+      if (dto.tenor < product.tenorMin || dto.tenor > product.tenorMax) return json({ ok: false, error: `Enter a term between ${product.tenorMin} and ${product.tenorMax} months.` })
+      return json({ ok: true, monthlyPayment: monthlyPayment(dto.amount, dto.tenor, GRADE_RATE.C) })
     }
     throw new Error(`unmocked fetch: ${String(url)}`)
   })

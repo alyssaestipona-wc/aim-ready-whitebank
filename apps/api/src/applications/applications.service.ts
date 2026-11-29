@@ -299,6 +299,15 @@ export type SignClosingDocumentsResult =
 export type SubmitBookingResult =
   { ok: true; stage: 'Pending checker' } | { ok: false; error: string };
 
+export type BookingChecklistItem = {
+  label: string;
+  pass: boolean;
+  value: string;
+};
+
+export type BookingChecklistResult =
+  { ok: true; items: BookingChecklistItem[] } | { ok: false; error: string };
+
 export type CheckBookingResult =
   | { ok: true; stage: 'Disbursed'; loanNo: string }
   | { ok: false; error: string };
@@ -2921,6 +2930,101 @@ export class ApplicationsService {
       };
     }
     return { ok: true };
+  }
+
+  /**
+   * BKG-1's pre-booking checklist, read-only - every item here is a real
+   * check against the same data `submitBooking()` itself enforces
+   * (reaching `Booking` stage already implies approvals-complete and
+   * documents-signed; KYC validity and disbursement-account verification
+   * are the two checks `submitBooking()` only runs at submit time). This
+   * lets a `Booking`-stage application's checklist be shown - and its
+   * submit action gated - before the user ever clicks submit, rather than
+   * only surfacing a failure after the fact.
+   */
+  async bookingChecklist(
+    user: SessionUser,
+    applicationId: string,
+  ): Promise<BookingChecklistResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    let borrower: UserEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+      borrower = application
+        ? await this.users.findOne({
+            where: { id: application.borrowerId },
+          })
+        : null;
+    } catch (err) {
+      this.logger.error(
+        'Booking checklist failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    if (
+      application.stage !== 'Booking' &&
+      application.stage !== 'Pending checker'
+    ) {
+      return {
+        ok: false,
+        error: 'This application is not at the booking stage.',
+      };
+    }
+
+    const approvalsComplete = application.decision.outcome === 'approve';
+    const signed = (application.documents ?? []).filter((d) =>
+      CLOSING_SIGNATURE_ITEM_IDS.includes(d.itemId),
+    );
+    const documentsSigned =
+      signed.length === CLOSING_SIGNATURE_ITEM_IDS.length &&
+      signed.every((d) => d.status === 'Signed');
+    const kycValid = !!borrower && isKycValid(borrower.createdAt);
+    const accountVerification =
+      await this.coreBanking.verifyDisbursementAccount(
+        user.tenantId,
+        application.borrowerId,
+      );
+
+    return {
+      ok: true,
+      items: [
+        {
+          label: 'Approvals complete',
+          pass: approvalsComplete,
+          value: approvalsComplete
+            ? `${formatPeso(application.amount)} / ${application.tenor} months`
+            : 'No approved offer',
+        },
+        {
+          label: 'Documents signed',
+          pass: documentsSigned,
+          value: documentsSigned
+            ? 'Agreement, note signed'
+            : 'Signatures outstanding',
+        },
+        {
+          label: 'KYC valid within 12 months',
+          pass: kycValid,
+          value: kycValid
+            ? 'Within validity window'
+            : "Borrower's registration is more than 12 months old",
+        },
+        {
+          label: 'Disbursement account verified',
+          pass: accountVerification.ok,
+          value: accountVerification.ok
+            ? accountVerification.accountRef
+            : accountVerification.reason,
+        },
+      ],
+    };
   }
 
   /**

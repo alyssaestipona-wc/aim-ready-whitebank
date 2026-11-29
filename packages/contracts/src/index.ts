@@ -483,6 +483,20 @@ export const approvePreviewResponseSchema = z.union([
 ])
 export type ApprovePreviewResponse = z.infer<typeof approvePreviewResponseSchema>
 
+/** BKG-1's pre-booking checklist, read-only - real checks, shown before the user ever clicks submit. */
+export const bookingChecklistResponseSchema = z.union([
+  z.object({
+    ok: z.literal(true),
+    items: z.array(z.object({
+      label: z.string().min(1),
+      pass: z.boolean(),
+      value: z.string().min(1),
+    })),
+  }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type BookingChecklistResponse = z.infer<typeof bookingChecklistResponseSchema>
+
 /** WF-11's "Segregation of duties screen": blocked self-approval attempts (from the audit log) plus every clean maker-checker pair (derived from already-decided applications). */
 export const segregationOfDutiesResponseSchema = z.object({
   blockedAttempts: z.array(

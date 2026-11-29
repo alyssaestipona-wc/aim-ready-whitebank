@@ -259,6 +259,20 @@ export type ConsentRecordView = {
   borrowerEmail: string;
 };
 
+/** DOC-4's real "Documents and signing" status screen - see `signingQueue()`. */
+export type SigningQueueItem = {
+  id: string;
+  borrowerName: string;
+  productCode: string;
+  amount: number;
+  tenor: number;
+  documents: DocumentChecklistItem[];
+};
+
+/** See `resendSignatureRequest()`. */
+export type ResendSignatureRequestResult =
+  { ok: true; remindedAt: string } | { ok: false; error: string };
+
 /**
  * `netProceeds`/`effectiveRatePct` are disclosure math, not core-banking
  * adapter data - see `loanForBorrower()`'s own doc comment.
@@ -300,6 +314,8 @@ export type DocumentChecklistItem = {
     | 'Acknowledged';
   /** Whether this item's real file bytes are stored and can be fetched via `downloadDocument()`. */
   downloadable: boolean;
+  /** Last time loan operations followed up on this item - see `resendSignatureRequest()`. */
+  remindedAt: string | null;
 };
 
 export type AcceptOfferResult =
@@ -1337,6 +1353,7 @@ export class ApplicationsService {
           label: item.label,
           status: found ? found.status : 'Missing',
           downloadable: found?.storageKey != null,
+          remindedAt: found?.remindedAt ?? null,
         };
       },
     );
@@ -1349,6 +1366,7 @@ export class ApplicationsService {
           label: item.label,
           status: found.status,
           downloadable: found.storageKey != null,
+          remindedAt: found.remindedAt,
         });
       }
     }
@@ -1883,6 +1901,7 @@ export class ApplicationsService {
       uploadedAt: new Date().toISOString(),
       verifiedAt: null,
       storageKey,
+      remindedAt: null,
     };
     const superseded = (application.documents ?? []).find(
       (d) => d.itemId === item.itemId,
@@ -2436,6 +2455,7 @@ export class ApplicationsService {
           uploadedAt: now,
           verifiedAt: null,
           storageKey: file?.storageKey ?? null,
+          remindedAt: null,
         };
       },
     );
@@ -2586,6 +2606,140 @@ export class ApplicationsService {
       stage: 'Booking',
       checklist: this.checklistFor(profile?.stable ?? true, documents),
     };
+  }
+
+  /**
+   * DOC-4's real "Documents and signing" status screen (loan operations):
+   * every Documentation-stage case's closing-document checklist, tenant-
+   * wide. Closing documents now generate automatically at `acceptOffer()`
+   * (PR #48) - this view exists so staff can see where each one actually
+   * stands and follow up if a borrower hasn't signed yet, not to trigger
+   * generation (there's nothing left to generate by the time a case is
+   * here).
+   */
+  async signingQueue(tenantId: string): Promise<SigningQueueItem[]> {
+    let applications: ApplicationEntity[];
+    try {
+      applications = await this.applications.find({
+        where: { tenantId, stage: 'Documentation' },
+        order: { stageEnteredAt: 'DESC' },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Signing queue read failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (applications.length === 0) return [];
+
+    const borrowerIds = [...new Set(applications.map((a) => a.borrowerId))];
+    const borrowers = await this.users.find({
+      where: { id: In(borrowerIds) },
+    });
+    const borrowerById = new Map(borrowers.map((u) => [u.id, u]));
+
+    return applications
+      .map((a) => {
+        const uploaded = a.documents ?? [];
+        // Only documents genuinely awaiting a signature - the disclosure
+        // statement is always `Acknowledged` immediately at acceptOffer(),
+        // never `Sent for signature`, so it never belongs on this screen.
+        const documents: DocumentChecklistItem[] =
+          requiredClosingDocumentItems()
+            .map((item) => uploaded.find((d) => d.itemId === item.itemId))
+            .filter(
+              (d): d is DocumentItem =>
+                d != null && d.status === 'Sent for signature',
+            )
+            .map((d) => ({
+              itemId: d.itemId,
+              label: d.label,
+              status: d.status,
+              downloadable: d.storageKey != null,
+              remindedAt: d.remindedAt,
+            }));
+        return {
+          id: a.id,
+          borrowerName: borrowerById.get(a.borrowerId)?.name ?? 'Unknown',
+          productCode: a.productCode,
+          amount: a.amount,
+          tenor: a.tenor,
+          documents,
+        };
+      })
+      .filter((row) => row.documents.length > 0);
+  }
+
+  /**
+   * Logs that loan operations followed up with the borrower about an
+   * unsigned closing document - there's no real e-signature provider
+   * behind this build to resend a notification through (see design.md of
+   * `real-signing-status-screen`), so this records a real, persisted,
+   * audit-visible timestamp rather than pretending to trigger an email
+   * that nothing would actually send. Refused for an item that isn't
+   * genuinely awaiting a signature.
+   */
+  async resendSignatureRequest(
+    user: SessionUser,
+    applicationId: string,
+    itemId: string,
+  ): Promise<ResendSignatureRequestResult> {
+    if (!UUID_RE.test(applicationId)) throw new NotFoundException();
+    let application: ApplicationEntity | null;
+    try {
+      application = await this.applications.findOne({
+        where: { id: applicationId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Signature-request resend failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!application || application.tenantId !== user.tenantId) {
+      throw new NotFoundException();
+    }
+    const documents = application.documents ?? [];
+    const item = documents.find((d) => d.itemId === itemId);
+    if (
+      !item ||
+      !CLOSING_SIGNATURE_ITEM_IDS.includes(itemId) ||
+      item.status !== 'Sent for signature'
+    ) {
+      return { ok: false, error: 'Nothing to resend for this item.' };
+    }
+    const remindedAt = new Date().toISOString();
+    const next = documents.map((d) =>
+      d.itemId === itemId ? { ...d, remindedAt } : d,
+    );
+    const written = await this.writeDocuments(
+      applicationId,
+      application.documents,
+      next,
+    );
+    if (!written) {
+      return {
+        ok: false,
+        error:
+          'This application’s documents changed in the meantime. Reload and try again.',
+      };
+    }
+    try {
+      await this.auditLog.record({
+        tenantId: user.tenantId,
+        action: 'signature_request_resent',
+        actorId: user.sub,
+        actorEmail: user.email ?? 'unknown',
+        actorRole: user.role ?? 'unknown',
+        reason: 'doc4_resend',
+        detail: { applicationId, itemId },
+      });
+    } catch (err) {
+      this.logger.error('Audit log write failed', err as Error);
+    }
+    return { ok: true, remindedAt };
   }
 
   /**

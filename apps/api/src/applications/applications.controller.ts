@@ -43,10 +43,12 @@ import {
   type QueueCounts,
   type RecommendApplicationResult,
   type RequestInfoResult,
+  type ResendSignatureRequestResult,
   type ResolveInfoResult,
   type ReturnToOfficerResult,
   type SegregationOfDutiesView,
   type SignClosingDocumentsResult,
+  type SigningQueueItem,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
   type SubmitBookingResult,
@@ -236,6 +238,14 @@ export class ApplicationsController {
       channel: query.channel,
       search: query.search,
     });
+  }
+
+  // Declared before `GET /:id` for the same reason as `mine` above.
+  @Get('signing-queue')
+  @Roles('ops', 'compliance')
+  signingQueue(@Req() req: RequestWithSession): Promise<SigningQueueItem[]> {
+    const user = req.user!;
+    return this.applications.signingQueue(user.tenantId);
   }
 
   @Get(':id')
@@ -549,6 +559,27 @@ export class ApplicationsController {
       { sub: user.sub, tenantId: user.tenantId },
       id,
       dto,
+    );
+  }
+
+  @Patch(':id/documents/:itemId/resend')
+  @HttpCode(200)
+  @Roles('ops')
+  resendSignatureRequest(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+    @Param('itemId') itemId: string,
+  ): Promise<ResendSignatureRequestResult> {
+    const user = req.user!;
+    return this.applications.resendSignatureRequest(
+      {
+        sub: user.sub,
+        tenantId: user.tenantId,
+        email: user.email,
+        role: user.role,
+      },
+      id,
+      itemId,
     );
   }
 

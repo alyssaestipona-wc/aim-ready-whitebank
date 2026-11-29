@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from "vitest"
 import LiveApplicationsPage from "@/app/(console)/live-applications/page"
 import LiveApplicationDetailPage from "@/app/(console)/live-applications/[id]/page"
 import LiveApprovalsPage from "@/app/(console)/live-approvals/page"
+import SigningPage from "@/app/(console)/signing/page"
 
 import { renderWithToasts, setup } from "./helpers"
 
@@ -64,8 +65,8 @@ const DETAIL = {
     { at: "2026-11-28T06:00:00.000Z", what: "Application submitted", who: "borrower-1" },
   ],
   documents: [
-    { itemId: "gov-id", label: "Government ID", status: "Missing", downloadable: false },
-    { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
+    { itemId: "gov-id", label: "Government ID", status: "Missing", downloadable: false, remindedAt: null },
+    { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false, remindedAt: null },
   ],
   bankStatementAnalysis: null,
   borrowerProfile: null,
@@ -581,8 +582,8 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
-        { itemId: "income-proof", label: "Payslip", status: "Verified", downloadable: true },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true, remindedAt: null },
+        { itemId: "income-proof", label: "Payslip", status: "Verified", downloadable: true, remindedAt: null },
       ],
     })
     renderWithToasts(<LiveApplicationDetailPage />)
@@ -596,11 +597,11 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Missing", downloadable: false },
-        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
-        { itemId: "disclosure-statement", label: "Disclosure statement", status: "Acknowledged", downloadable: true },
-        { itemId: "loan-agreement", label: "Loan agreement", status: "Sent for signature", downloadable: true },
-        { itemId: "promissory-note", label: "Promissory note", status: "Signed", downloadable: true },
+        { itemId: "gov-id", label: "Government ID", status: "Missing", downloadable: false, remindedAt: null },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false, remindedAt: null },
+        { itemId: "disclosure-statement", label: "Disclosure statement", status: "Acknowledged", downloadable: true, remindedAt: null },
+        { itemId: "loan-agreement", label: "Loan agreement", status: "Sent for signature", downloadable: true, remindedAt: null },
+        { itemId: "promissory-note", label: "Promissory note", status: "Signed", downloadable: true, remindedAt: null },
       ],
     })
     renderWithToasts(<LiveApplicationDetailPage />)
@@ -622,15 +623,15 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ok: true,
       checklist: [
-        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
-        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true, remindedAt: null },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false, remindedAt: null },
       ],
     })
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
-        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true, remindedAt: null },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false, remindedAt: null },
       ],
     })
     await userEvent.click(screen.getByRole("button", { name: "Upload" }))
@@ -666,8 +667,8 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
-        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true, remindedAt: null },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false, remindedAt: null },
       ],
     })
     renderWithToasts(<LiveApplicationDetailPage />)
@@ -676,15 +677,15 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ok: true,
       checklist: [
-        { itemId: "gov-id", label: "Government ID", status: "Verified", downloadable: true },
-        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
+        { itemId: "gov-id", label: "Government ID", status: "Verified", downloadable: true, remindedAt: null },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false, remindedAt: null },
       ],
     })
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Verified", downloadable: true },
-        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
+        { itemId: "gov-id", label: "Government ID", status: "Verified", downloadable: true, remindedAt: null },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false, remindedAt: null },
       ],
     })
     await userEvent.click(screen.getByRole("button", { name: "Verify" }))
@@ -696,8 +697,8 @@ describe("document checklist", () => {
     mockFetchOnce(200, {
       ...DETAIL,
       documents: [
-        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true },
-        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false },
+        { itemId: "gov-id", label: "Government ID", status: "Received", downloadable: true, remindedAt: null },
+        { itemId: "income-proof", label: "Payslip", status: "Missing", downloadable: false, remindedAt: null },
       ],
     })
     renderWithToasts(<LiveApplicationDetailPage />)
@@ -855,5 +856,71 @@ describe("bureau and relationship", () => {
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())
     expect(screen.getByText(/Government ID: •••• •••• 1234/)).toBeInTheDocument()
     expect(screen.getByRole("button", { name: "Reveal" })).toBeInTheDocument()
+  })
+})
+
+const SIGNING_QUEUE_ITEM = {
+  id: "app-1",
+  borrowerName: "Juan Dela Cruz",
+  productCode: "PL",
+  amount: 10_000_000,
+  tenor: 12,
+  documents: [
+    { itemId: "loan-agreement", label: "Loan agreement", status: "Sent for signature", downloadable: true, remindedAt: null },
+    { itemId: "promissory-note", label: "Promissory note", status: "Sent for signature", downloadable: true, remindedAt: null },
+  ],
+}
+
+describe("real documents and signing status screen", () => {
+  it("renders real rows from apps/api, one per document still awaiting a signature", async () => {
+    setup("ops", "/signing")
+    mockFetchOnce(200, [SIGNING_QUEUE_ITEM])
+    renderWithToasts(<SigningPage />)
+    await waitFor(() => expect(screen.getAllByText("Juan Dela Cruz").length).toBeGreaterThan(0))
+    expect(screen.getAllByText("Sent · awaiting signature")).toHaveLength(2)
+    expect(screen.getByText("Loan agreement")).toBeInTheDocument()
+    expect(screen.getByText("Promissory note")).toBeInTheDocument()
+    expect(screen.getAllByText("Never")).toHaveLength(2)
+  })
+
+  it("shows an empty state when nothing is awaiting a signature", async () => {
+    setup("ops", "/signing")
+    mockFetchOnce(200, [])
+    renderWithToasts(<SigningPage />)
+    await waitFor(() => expect(screen.getByText("No documents awaiting a signature")).toBeInTheDocument())
+  })
+
+  it("shows a distinct error when the service is unreachable", async () => {
+    setup("ops", "/signing")
+    vi.mocked(fetch).mockRejectedValueOnce(new Error("network down"))
+    renderWithToasts(<SigningPage />)
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())
+  })
+
+  it("resends a signature request and records the follow-up", async () => {
+    setup("ops", "/signing")
+    mockFetchOnce(200, [SIGNING_QUEUE_ITEM])
+    renderWithToasts(<SigningPage />)
+    await waitFor(() => expect(screen.getAllByText("Juan Dela Cruz").length).toBeGreaterThan(0))
+
+    mockFetchOnce(200, { ok: true, remindedAt: "2026-11-29T10:00:00.000Z" })
+    mockFetchOnce(200, [
+      { ...SIGNING_QUEUE_ITEM, documents: [{ ...SIGNING_QUEUE_ITEM.documents[0], remindedAt: "2026-11-29T10:00:00.000Z" }, SIGNING_QUEUE_ITEM.documents[1]] },
+    ])
+    await userEvent.click(screen.getAllByRole("button", { name: "Resend signature request" })[0]!)
+    await waitFor(() => expect(screen.getAllByText("Never")).toHaveLength(1))
+    const [url, init] = vi.mocked(fetch).mock.calls.at(-2) as [string, RequestInit]
+    expect(url).toContain("/applications/app-1/documents/loan-agreement/resend")
+    expect(init.method).toBe("PATCH")
+  })
+
+  it("disables the resend action for the read-only compliance role", async () => {
+    setup("compliance", "/signing")
+    mockFetchOnce(200, [SIGNING_QUEUE_ITEM])
+    renderWithToasts(<SigningPage />)
+    await waitFor(() => expect(screen.getAllByText("Juan Dela Cruz").length).toBeGreaterThan(0))
+    for (const btn of screen.getAllByRole("button", { name: "Resend signature request" })) {
+      expect(btn).toBeDisabled()
+    }
   })
 })

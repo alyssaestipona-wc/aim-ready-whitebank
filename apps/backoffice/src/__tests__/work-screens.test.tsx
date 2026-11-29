@@ -6,7 +6,6 @@ import NewApplicationPage from "@/app/(console)/applications/new/page"
 import ApplicationsPage from "@/app/(console)/applications/page"
 import CasePage from "@/app/(console)/applications/[id]/page"
 import BookingPage from "@/app/(console)/booking/page"
-import SigningPage from "@/app/(console)/signing/page"
 import { findApp, getState } from "@/mock"
 import { update } from "@/mock/store"
 
@@ -145,15 +144,7 @@ describe("assisted application", () => {
   })
 })
 
-describe("signing and booking screens", () => {
-  it("generate and send moves a case to awaiting signature", async () => {
-    setup("ops", "/signing")
-    renderWithToasts(<SigningPage />)
-    const btn = screen.getAllByRole("button", { name: "Generate and send" })[0]!
-    await userEvent.click(btn)
-    expect(screen.getAllByText("Sent · awaiting signature").length).toBeGreaterThan(1)
-  })
-
+describe("booking screen (simulated)", () => {
   it("shows the simulated maker-checker notice and blocks compliance", () => {
     setup("compliance", "/booking", "case=APP-2054")
     renderWithToasts(<BookingPage />)

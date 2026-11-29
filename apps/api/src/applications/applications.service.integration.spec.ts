@@ -701,12 +701,14 @@ describe('ApplicationsService (integration)', () => {
           label: 'Government ID',
           status: 'Missing',
           downloadable: false,
+          remindedAt: null,
         },
         {
           itemId: 'income-proof',
           label: 'Payslip',
           status: 'Missing',
           downloadable: false,
+          remindedAt: null,
         },
       ]);
     });
@@ -725,12 +727,14 @@ describe('ApplicationsService (integration)', () => {
           label: 'Government ID',
           status: 'Missing',
           downloadable: false,
+          remindedAt: null,
         },
         {
           itemId: 'income-proof',
           label: 'Business permit',
           status: 'Missing',
           downloadable: false,
+          remindedAt: null,
         },
       ]);
     });
@@ -2206,30 +2210,35 @@ describe('ApplicationsService (integration)', () => {
           label: 'Government ID',
           status: 'Missing',
           downloadable: false,
+          remindedAt: null,
         },
         {
           itemId: 'income-proof',
           label: 'Payslip',
           status: 'Missing',
           downloadable: false,
+          remindedAt: null,
         },
         {
           itemId: 'disclosure-statement',
           label: 'Disclosure statement',
           status: 'Acknowledged',
           downloadable: true,
+          remindedAt: null,
         },
         {
           itemId: 'loan-agreement',
           label: 'Loan agreement',
           status: 'Sent for signature',
           downloadable: true,
+          remindedAt: null,
         },
         {
           itemId: 'promissory-note',
           label: 'Promissory note',
           status: 'Sent for signature',
           downloadable: true,
+          remindedAt: null,
         },
       ]);
 
@@ -2422,18 +2431,21 @@ describe('ApplicationsService (integration)', () => {
             label: 'Disclosure statement',
             status: 'Acknowledged',
             downloadable: true,
+            remindedAt: null,
           },
           {
             itemId: 'loan-agreement',
             label: 'Loan agreement',
             status: 'Signed',
             downloadable: true,
+            remindedAt: null,
           },
           {
             itemId: 'promissory-note',
             label: 'Promissory note',
             status: 'Signed',
             downloadable: true,
+            remindedAt: null,
           },
         ]),
       );
@@ -3259,6 +3271,106 @@ describe('ApplicationsService (integration)', () => {
     });
   });
 
+  describe('signingQueue', () => {
+    it('lists only the closing documents still awaiting a signature, for Documentation-stage applications', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const accepted = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      if (!accepted.ok) throw new Error('expected success');
+
+      const queue = await service.signingQueue(TENANT_ID);
+      const row = queue.find((r) => r.id === result.applicationId);
+      expect(row).toBeDefined();
+      expect(row!.documents.map((d) => d.itemId).sort()).toEqual([
+        'loan-agreement',
+        'promissory-note',
+      ]);
+      expect(
+        row!.documents.every((d) => d.status === 'Sent for signature'),
+      ).toBe(true);
+    });
+
+    it('omits an application with no closing documents awaiting signature', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const queue = await service.signingQueue(TENANT_ID);
+      expect(queue.find((r) => r.id === result.applicationId)).toBeUndefined();
+    });
+  });
+
+  describe('resendSignatureRequest', () => {
+    const ops = () => ({
+      ...user(),
+      sub: '88888888-8888-8888-8888-888888888888',
+      email: 'ops@kalinawbank.ph',
+      role: 'ops',
+    });
+
+    const inDocumentation = async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const accepted = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      if (!accepted.ok) throw new Error('expected success');
+      return result.applicationId;
+    };
+
+    it('records a real, persisted timestamp for a document still awaiting a signature', async () => {
+      const appId = await inDocumentation();
+      const res = await service.resendSignatureRequest(
+        ops(),
+        appId,
+        'loan-agreement',
+      );
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error('expected success');
+      expect(new Date(res.remindedAt).getTime()).not.toBeNaN();
+
+      const queue = await service.signingQueue(TENANT_ID);
+      const doc = queue
+        .find((r) => r.id === appId)!
+        .documents.find((d) => d.itemId === 'loan-agreement');
+      expect(doc!.remindedAt).toBe(res.remindedAt);
+    });
+
+    it('refuses an item that is not awaiting a signature', async () => {
+      const appId = await inDocumentation();
+      const res = await service.resendSignatureRequest(
+        ops(),
+        appId,
+        'disclosure-statement', // Acknowledged, not Sent for signature
+      );
+      expect(res).toEqual({
+        ok: false,
+        error: 'Nothing to resend for this item.',
+      });
+    });
+
+    it('refuses an unknown item id', async () => {
+      const appId = await inDocumentation();
+      const res = await service.resendSignatureRequest(
+        ops(),
+        appId,
+        'not-a-real-item',
+      );
+      expect(res.ok).toBe(false);
+    });
+
+    it('refuses a cross-tenant application', async () => {
+      const appId = await inDocumentation();
+      await expect(
+        service.resendSignatureRequest(
+          { ...ops(), tenantId: 'other-tenant' },
+          appId,
+          'loan-agreement',
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
   describe('uploadDocument', () => {
     it('marks an item Received after an accepted upload', async () => {
       const result = await service.create(user(), validDto());
@@ -3278,12 +3390,14 @@ describe('ApplicationsService (integration)', () => {
           label: 'Government ID',
           status: 'Received',
           downloadable: true,
+          remindedAt: null,
         },
         {
           itemId: 'income-proof',
           label: 'Payslip',
           status: 'Missing',
           downloadable: false,
+          remindedAt: null,
         },
       ]);
     });

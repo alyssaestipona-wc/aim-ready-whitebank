@@ -346,8 +346,29 @@ export const documentChecklistItemSchema = z.object({
   status: z.enum(['Missing', 'Received', 'Verified', 'Sent for signature', 'Signed', 'Acknowledged']),
   /** Whether this item's real file bytes are stored and can be fetched from `GET /applications/:id/documents/:itemId/file`. */
   downloadable: z.boolean(),
+  /** Last time loan operations followed up on this item via `PATCH /applications/:id/documents/:itemId/resend`; `null` until the first resend. */
+  remindedAt: z.string().nullable(),
 })
 export type DocumentChecklistItem = z.infer<typeof documentChecklistItemSchema>
+
+/** DOC-4's real "Documents and signing" status screen. */
+export const signingQueueItemSchema = z.object({
+  id: z.string().min(1),
+  borrowerName: z.string().min(1),
+  productCode: z.string().min(1),
+  amount: z.number().int(),
+  tenor: z.number().int(),
+  documents: z.array(documentChecklistItemSchema),
+})
+export type SigningQueueItem = z.infer<typeof signingQueueItemSchema>
+export const signingQueueResponseSchema = z.array(signingQueueItemSchema)
+export type SigningQueueResponse = z.infer<typeof signingQueueResponseSchema>
+
+export const resendSignatureRequestResponseSchema = z.discriminatedUnion('ok', [
+  z.object({ ok: z.literal(true), remindedAt: z.string() }),
+  z.object({ ok: z.literal(false), error: z.string() }),
+])
+export type ResendSignatureRequestResponse = z.infer<typeof resendSignatureRequestResponseSchema>
 
 /** Simulated (DEC-3) - separate from `decision`, which stays immutable. See design.md of `bank-statement-analysis`. */
 export const bankStatementAnalysisSchema = z.object({

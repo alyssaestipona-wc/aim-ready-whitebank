@@ -8,12 +8,23 @@ import { BORROWERS, DEMO_PASSWORD, GRADE_RATE, POLICY, PRODUCTS } from "./src/mo
 import type { ProductCode } from "./src/mock/types"
 import { nav } from "./src/test/nav"
 
-const TOKEN_PREFIX = "test-session-token-"
+/** The non-secret cookie `signIn()` sets client-side post-login - see `@/lib/session-cookie`. */
+const IDENTITY_COOKIE = "wbl_borrower_identity"
+
+function identityCookieEmail(): string | null {
+  const hit = document.cookie.split("; ").find((c) => c.startsWith(`${IDENTITY_COOKIE}=`))
+  return hit ? decodeURIComponent(hit.slice(IDENTITY_COOKIE.length + 1)) : null
+}
 
 /**
- * Stands in for apps/api's real `/auth/login` and `/applications` for
- * borrower scope, so every existing test that signs in and applies through
- * `actions` keeps working without a live backend. Individual tests override
+ * Stands in for apps/api's real `/auth/login` (via `apps/web`'s own
+ * `api/auth/login` route) and for the same-origin `/api/proxy/applications`
+ * call, so every existing test that signs in and applies through `actions`
+ * keeps working without a live backend. The real bearer token lives only in
+ * a server-side HttpOnly cookie this test environment never sets - the
+ * identity cookie (non-secret, client-set) is what tells this mock which
+ * borrower is "signed in", exactly mirroring what the real proxy route would
+ * resolve server-side from the HttpOnly cookie. Individual tests override
  * this with `mockImplementationOnce` (or `mockRejectedValueOnce`) to exercise
  * the identity/application-service-unavailable paths.
  */
@@ -25,12 +36,11 @@ vi.stubGlobal(
       const { email, password } = JSON.parse(String(init?.body ?? "{}")) as { email?: string; password?: string }
       const who = Object.values(BORROWERS).find((b) => b.email === email)
       if (!who || password !== DEMO_PASSWORD) return json({ ok: false, error: "Email or password is incorrect." })
-      return json({ ok: true, kind: "session", token: `${TOKEN_PREFIX}${who.id}`, role: "borrower", email: who.email })
+      return json({ ok: true, kind: "session", email: who.email })
     }
     if (String(url).endsWith("/applications")) {
-      const token = String(init?.headers && (init.headers as Record<string, string>)["Authorization"] || "")
-      const borrowerId = token.startsWith(`Bearer ${TOKEN_PREFIX}`) ? token.slice(`Bearer ${TOKEN_PREFIX}`.length) : ""
-      const b = BORROWERS[borrowerId]
+      const email = identityCookieEmail()
+      const b = Object.values(BORROWERS).find((x) => x.email === email)
       if (!b) return json({ ok: false, error: "Your session has ended. Sign in again." }, 401)
       const dto = JSON.parse(String(init?.body ?? "{}")) as { product: ProductCode; amount: number; income: number; obligations: number }
       const decision = simulateDecision(

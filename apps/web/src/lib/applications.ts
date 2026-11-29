@@ -19,9 +19,6 @@ import {
   type SignDocumentsResponse,
 } from "@aim-ready/contracts"
 
-import { SESSION_COOKIE } from "@/mock"
-import { API_BASE_URL } from "@/mock/config"
-
 /*
  * Reads the borrower's own real applications from apps/api
  * (borrower-real-application-status) - distinct from `mock/actions.ts`,
@@ -29,6 +26,14 @@ import { API_BASE_URL } from "@/mock/config"
  * apps/web's existing home for non-simulated, infrastructure-level code
  * (`session-token.ts`, `env.ts`), rather than mixed into that monolithic
  * simulated module.
+ *
+ * Every call below goes through the same-origin `/api/proxy/*` route
+ * (`app/api/proxy/[...path]/route.ts`), never apps/api directly: the real
+ * bearer session token lives only in a server-side HttpOnly cookie, never
+ * reachable from this client code (fixes the whole-app bug scan's "session
+ * token stealable via XSS" finding). A 401 from the proxy means the HttpOnly
+ * cookie is missing or expired, and is the one reliable signal for "sign in
+ * again" - distinct from any other failure.
  */
 
 type Result<T> = { ok: true; data: T } | { ok: false; error: string }
@@ -42,101 +47,76 @@ const SESSION_ERROR = "Your session has ended. Sign in again."
 const ESTIMATE_UNAVAILABLE_ERROR = "We can't estimate your payment right now. Try again shortly."
 const DRAFT_UNAVAILABLE_ERROR = "We couldn't save your progress. Try again shortly."
 
-export function getSessionToken(): string | null {
-  if (typeof document === "undefined") return null
-  const hit = document.cookie.split("; ").find((c) => c.startsWith(`${SESSION_COOKIE}=`))
-  return hit ? decodeURIComponent(hit.slice(SESSION_COOKIE.length + 1)) : null
+type ProxyResult = { ok: true; body: unknown } | { ok: false; sessionEnded: boolean }
+
+async function proxyFetch(path: string, init?: RequestInit): Promise<ProxyResult> {
+  let res: Response
+  try {
+    res = await fetch(`/api/proxy${path}`, init)
+  } catch {
+    return { ok: false, sessionEnded: false }
+  }
+  if (res.status === 401) return { ok: false, sessionEnded: true }
+  if (!res.ok) return { ok: false, sessionEnded: false }
+  try {
+    return { ok: true, body: await res.json() }
+  } catch {
+    return { ok: false, sessionEnded: false }
+  }
 }
 
 export async function listMyApplications(): Promise<Result<BorrowerApplicationListItem[]>> {
-  const token = getSessionToken()
-  if (!token) return { ok: false, error: SESSION_ERROR }
+  const r = await proxyFetch("/applications/mine")
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : UNAVAILABLE_ERROR }
 
-  let body: unknown
-  try {
-    const res = await fetch(`${API_BASE_URL}/applications/mine`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
-    body = await res.json()
-  } catch {
-    return { ok: false, error: UNAVAILABLE_ERROR }
-  }
-
-  const parsed = borrowerApplicationListResponseSchema.safeParse(body)
+  const parsed = borrowerApplicationListResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 
 export async function getDisclosure(id: string): Promise<Result<BorrowerDisclosureResponse>> {
-  const token = getSessionToken()
-  if (!token) return { ok: false, error: SESSION_ERROR }
+  const r = await proxyFetch(`/applications/${encodeURIComponent(id)}/disclosure`)
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : DISCLOSURE_UNAVAILABLE_ERROR }
 
-  let body: unknown
-  try {
-    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/disclosure`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) return { ok: false, error: DISCLOSURE_UNAVAILABLE_ERROR }
-    body = await res.json()
-  } catch {
-    return { ok: false, error: DISCLOSURE_UNAVAILABLE_ERROR }
-  }
-
-  const parsed = borrowerDisclosureResponseSchema.safeParse(body)
+  const parsed = borrowerDisclosureResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: DISCLOSURE_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 
 /** SS-3's real loan view - the account/schedule/transactions, and disclosure-computed release details, for a borrower's own `Disbursed`-stage application. */
 export async function getLoan(id: string): Promise<Result<LoanViewResponse>> {
-  const token = getSessionToken()
-  if (!token) return { ok: false, error: SESSION_ERROR }
+  const r = await proxyFetch(`/applications/${encodeURIComponent(id)}/loan`)
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : LOAN_UNAVAILABLE_ERROR }
 
-  let body: unknown
-  try {
-    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/loan`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) return { ok: false, error: LOAN_UNAVAILABLE_ERROR }
-    body = await res.json()
-  } catch {
-    return { ok: false, error: LOAN_UNAVAILABLE_ERROR }
-  }
-
-  const parsed = loanViewResponseSchema.safeParse(body)
+  const parsed = loanViewResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: LOAN_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 
 /** Borrower accepts their own `Offer`-stage application's terms (DOC-4). */
 export async function acceptOffer(id: string, acknowledged: boolean): Promise<Result<AcceptOfferResponse>> {
-  const token = getSessionToken()
-  if (!token) return { ok: false, error: SESSION_ERROR }
+  const r = await proxyFetch(`/applications/${encodeURIComponent(id)}/accept-offer`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ acknowledged }),
+  })
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : OFFER_UNAVAILABLE_ERROR }
 
-  let body: unknown
-  try {
-    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/accept-offer`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ acknowledged }),
-    })
-    if (!res.ok) return { ok: false, error: OFFER_UNAVAILABLE_ERROR }
-    body = await res.json()
-  } catch {
-    return { ok: false, error: OFFER_UNAVAILABLE_ERROR }
-  }
-
-  const parsed = acceptOfferResponseSchema.safeParse(body)
+  const parsed = acceptOfferResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: OFFER_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 
-/** INT-1's real pre-application calculator - stateless, unauthenticated, no session required. */
+/**
+ * INT-1's real pre-application calculator - stateless, unauthenticated, no
+ * session required. Goes through its own public `/api/calculator/estimate`
+ * route, not the session-gated `/api/proxy/*` other calls here use: this
+ * endpoint is `@Public()` on apps/api and must stay reachable signed out.
+ */
 export async function estimate(req: EstimateRequest): Promise<Result<EstimateResponse>> {
   let body: unknown
   try {
-    const res = await fetch(`${API_BASE_URL}/calculator/estimate`, {
+    const res = await fetch("/api/calculator/estimate", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(req),
@@ -157,67 +137,38 @@ export async function saveDraft(
   product: string,
   fields: SaveApplicationDraftRequest,
 ): Promise<Result<ApplicationDraftResponse>> {
-  const token = getSessionToken()
-  if (!token) return { ok: false, error: SESSION_ERROR }
+  const r = await proxyFetch(`/applications/draft/${encodeURIComponent(product)}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(fields),
+  })
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : DRAFT_UNAVAILABLE_ERROR }
 
-  let body: unknown
-  try {
-    const res = await fetch(`${API_BASE_URL}/applications/draft/${encodeURIComponent(product)}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify(fields),
-    })
-    if (!res.ok) return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
-    body = await res.json()
-  } catch {
-    return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
-  }
-
-  const parsed = applicationDraftResponseSchema.safeParse(body)
+  const parsed = applicationDraftResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 
 /** Resumes the caller's own saved draft for `product`, if one exists and hasn't expired. */
 export async function getDraft(product: string): Promise<Result<ApplicationDraftResponse>> {
-  const token = getSessionToken()
-  if (!token) return { ok: false, error: SESSION_ERROR }
+  const r = await proxyFetch(`/applications/draft/${encodeURIComponent(product)}`)
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : DRAFT_UNAVAILABLE_ERROR }
 
-  let body: unknown
-  try {
-    const res = await fetch(`${API_BASE_URL}/applications/draft/${encodeURIComponent(product)}`, {
-      headers: { Authorization: `Bearer ${token}` },
-    })
-    if (!res.ok) return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
-    body = await res.json()
-  } catch {
-    return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
-  }
-
-  const parsed = applicationDraftResponseSchema.safeParse(body)
+  const parsed = applicationDraftResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: DRAFT_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }
 
 /** SIMULATED e-signature: signs every currently pending closing document at once (DOC-4). */
 export async function signDocuments(id: string, typedName: string, agree: boolean): Promise<Result<SignDocumentsResponse>> {
-  const token = getSessionToken()
-  if (!token) return { ok: false, error: SESSION_ERROR }
+  const r = await proxyFetch(`/applications/${encodeURIComponent(id)}/sign-documents`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ typedName, agree }),
+  })
+  if (!r.ok) return { ok: false, error: r.sessionEnded ? SESSION_ERROR : SIGN_UNAVAILABLE_ERROR }
 
-  let body: unknown
-  try {
-    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/sign-documents`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-      body: JSON.stringify({ typedName, agree }),
-    })
-    if (!res.ok) return { ok: false, error: SIGN_UNAVAILABLE_ERROR }
-    body = await res.json()
-  } catch {
-    return { ok: false, error: SIGN_UNAVAILABLE_ERROR }
-  }
-
-  const parsed = signDocumentsResponseSchema.safeParse(body)
+  const parsed = signDocumentsResponseSchema.safeParse(r.body)
   if (!parsed.success) return { ok: false, error: SIGN_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

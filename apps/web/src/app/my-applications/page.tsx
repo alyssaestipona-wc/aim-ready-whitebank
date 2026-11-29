@@ -7,9 +7,9 @@ import type { BorrowerApplicationListItem, BorrowerDisclosureResponse, LoanViewR
 
 import { Amount, BwCard, BwList, CheckRow, ErrorNote, PageSkeleton, PageTitle, SectionLabel } from "@/components/portal"
 import { StatusPillFor } from "@/components/status-view"
-import { decodeSessionToken } from "@/lib/decode-session-token"
-import { acceptOffer, getDisclosure, getLoan, getSessionToken, listMyApplications, signDocuments } from "@/lib/applications"
+import { acceptOffer, getDisclosure, getLoan, listMyApplications, signDocuments } from "@/lib/applications"
 import { plainStatusForStage } from "@/lib/plain-status"
+import { getSignedInEmail } from "@/lib/session-cookie"
 
 const REFETCH_MS = 30_000
 
@@ -307,8 +307,7 @@ export default function MyApplicationsPage() {
     }
   }, [load, applyResult])
 
-  const token = getSessionToken()
-  const identity = token ? decodeSessionToken(token) : null
+  const signedInEmail = getSignedInEmail()
 
   if (error) {
     return (
@@ -326,7 +325,7 @@ export default function MyApplicationsPage() {
   return (
     <div>
       <PageTitle title="My applications" />
-      {identity && <p className="m-0 mb-3.5 text-sm text-muted-foreground">Signed in as {identity.email}</p>}
+      {signedInEmail && <p className="m-0 mb-3.5 text-sm text-muted-foreground">Signed in as {signedInEmail}</p>}
       {items.length ? (
         items.map((a) => {
           const st = plainStatusForStage(a.stage, a.declineReasonCode)

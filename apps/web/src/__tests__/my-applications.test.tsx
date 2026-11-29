@@ -5,29 +5,17 @@ import { beforeEach, describe, expect, it, vi } from "vitest"
 import MyApplicationsPage from "@/app/my-applications/page"
 import { renderPage, resetAll } from "@/test/utils"
 
-const SESSION_COOKIE = "wbl_borrower_session"
+const IDENTITY_COOKIE = "wbl_borrower_identity"
 
-function base64url(obj: unknown): string {
-  return Buffer.from(JSON.stringify(obj)).toString("base64url")
-}
-
-/** A real-shaped (unsigned) session token `decodeSessionToken` can parse - the browser never checks the signature. */
-function fakeToken(email = "juan.delacruz@email.com") {
-  const payload = {
-    typ: "session",
-    sub: "borrower-1",
-    tenantId: "kalinaw",
-    appScope: "borrower",
-    role: "borrower",
-    email,
-    iat: Math.floor(Date.now() / 1000),
-    exp: Math.floor(Date.now() / 1000) + 3600,
-  }
-  return `h.${base64url(payload)}.s`
-}
-
-function signIn(email?: string) {
-  document.cookie = `${SESSION_COOKIE}=${encodeURIComponent(fakeToken(email))}; path=/`
+/**
+ * Simulates a signed-in borrower for these component tests: the real
+ * session now lives in a server-only HttpOnly cookie (never read by this
+ * app's client code), so these tests only need the non-secret identity
+ * cookie the "Signed in as ..." display reads, plus a mocked `/api/proxy/*`
+ * response per call - they don't exercise the real proxy route itself.
+ */
+function signIn(email = "juan.delacruz@email.com") {
+  document.cookie = `${IDENTITY_COOKIE}=${encodeURIComponent(email)}; path=/`
 }
 
 const ITEM = {
@@ -81,9 +69,8 @@ describe("my-applications (real)", () => {
     renderPage(<MyApplicationsPage />, "/my-applications")
     await waitFor(() => expect(screen.getByText(/We're reviewing your application/)).toBeInTheDocument())
     expect(screen.getByText("Signed in as juan.delacruz@email.com")).toBeInTheDocument()
-    const [url, init] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit]
+    const [url] = vi.mocked(fetch).mock.calls[0] as [string, RequestInit]
     expect(url).toContain("/applications/mine")
-    expect((init.headers as Record<string, string>)["Authorization"]).toContain("Bearer ")
   })
 
   it("keeps showing a declined application with its final status", async () => {
@@ -102,7 +89,8 @@ describe("my-applications (real)", () => {
     expect(screen.queryByText(/Approval/)).not.toBeInTheDocument()
   })
 
-  it("shows a distinct error when the session cookie is missing", async () => {
+  it("shows a distinct error when the session has ended (proxy route returns 401)", async () => {
+    mockFetchOnce(401, { ok: false, error: "Your session has ended. Sign in again." })
     renderPage(<MyApplicationsPage />, "/my-applications")
     await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())
     expect(screen.getByRole("alert")).toHaveTextContent("Your session has ended. Sign in again.")

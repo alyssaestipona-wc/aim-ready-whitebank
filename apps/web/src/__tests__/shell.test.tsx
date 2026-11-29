@@ -8,7 +8,7 @@ describe("PortalShell", () => {
   beforeEach(() => resetAll())
 
   it("shows a Sign out control for a real session with no simulated borrower record, without redirecting to sign-in", async () => {
-    document.cookie = "wbl_borrower_session=a-real-token; path=/"
+    document.cookie = "wbl_borrower_identity=someone%40example.com; path=/"
     renderPage(<div>Real screen content</div>, "/my-applications")
 
     await waitFor(() => expect(screen.getByRole("button", { name: "Sign out" })).toBeInTheDocument())
@@ -18,7 +18,7 @@ describe("PortalShell", () => {
   })
 
   it("redirects a real-but-not-simulated session away from sign-up", async () => {
-    document.cookie = "wbl_borrower_session=a-real-token; path=/"
+    document.cookie = "wbl_borrower_identity=someone%40example.com; path=/"
     renderPage(<div>Sign up form</div>, "/sign-up")
 
     await waitFor(() => expect(nav.hard).toHaveBeenCalledWith("/my-applications"))

@@ -613,7 +613,7 @@ The console SHALL offer a real branch-assisted application screen, reachable by 
 - **THEN** the real branch-assisted application screen does not appear, and opening its route directly is refused
 
 ### Requirement: Real consent records screen for compliance
-The console SHALL offer a real (non-simulated) consent records screen, reading from `apps/api`, reachable only by the compliance role, replacing the existing simulated Consent records screen's data source. It SHALL list every real consent record for the tenant, filterable by kind and searchable by borrower email or application id.
+The console SHALL offer a real (non-simulated) consent records screen, reading from `apps/api`, reachable only by the compliance role, replacing the existing simulated Consent records screen's data source. It SHALL list every real consent record for the tenant, filterable by kind and channel, and searchable by borrower email or application id.
 
 #### Scenario: Compliance opens the real consent records screen
 - **GIVEN** a signed-in compliance user
@@ -629,6 +629,11 @@ The console SHALL offer a real (non-simulated) consent records screen, reading f
 - **GIVEN** the real consent records screen showing records of more than one kind and borrower
 - **WHEN** compliance filters by kind or searches by borrower email
 - **THEN** the screen shows only the matching records
+
+#### Scenario: Filtering by channel on the screen
+- **GIVEN** the real consent records screen showing records captured on more than one channel
+- **WHEN** compliance filters by channel
+- **THEN** the screen shows only records captured on that channel
 
 ### Requirement: Real booking queue screen for loan operations
 The console SHALL offer a real (non-simulated) booking queue screen, reading from `apps/api`, reachable only by `ops` and `opssup` roles. It SHALL list real `Booking` and `Pending checker` stage applications, let an `ops` user submit a ready application for booking, and let an `opssup` user check a submitted one.

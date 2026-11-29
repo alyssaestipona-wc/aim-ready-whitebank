@@ -156,7 +156,11 @@ describe('AuthService (integration)', () => {
     const brokenRepo = {
       findOne: () => Promise.reject(new Error('connection refused')),
     } as unknown as Repository<UserEntity>;
-    const brokenService = new AuthService(brokenRepo, dataSource, new TokenService());
+    const brokenService = new AuthService(
+      brokenRepo,
+      dataSource,
+      new TokenService(),
+    );
     await expect(
       brokenService.login({
         email: 'juan.delacruz@email.com',
@@ -333,7 +337,11 @@ describe('AuthService (integration)', () => {
       const brokenRepo = {
         findOne: () => Promise.reject(new Error('connection refused')),
       } as unknown as Repository<UserEntity>;
-      const brokenService = new AuthService(brokenRepo, dataSource, new TokenService());
+      const brokenService = new AuthService(
+        brokenRepo,
+        dataSource,
+        new TokenService(),
+      );
       await expect(
         brokenService.register({
           email: 'nobody@email.com',

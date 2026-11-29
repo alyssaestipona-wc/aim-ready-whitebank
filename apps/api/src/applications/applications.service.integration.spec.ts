@@ -2776,6 +2776,141 @@ describe('ApplicationsService (integration)', () => {
     });
   });
 
+  describe('bookingExceptions and bookingReconciliation', () => {
+    const inDocumentation = async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const accepted = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      if (!accepted.ok) throw new Error('expected success');
+      return result.applicationId;
+    };
+
+    const inBooking = async () => {
+      const appId = await inDocumentation();
+      const signed = await service.signClosingDocuments(user(), appId, {
+        typedName: 'Test Borrower',
+        agree: true,
+      });
+      if (!signed.ok) throw new Error('expected success');
+      return appId;
+    };
+
+    const ops = () => ({
+      ...user(),
+      sub: '66666666-6666-6666-6666-666666666666',
+      email: 'ops@kalinawbank.ph',
+      role: 'ops',
+    });
+    const opssup = () => ({
+      ...user(),
+      sub: '77777777-7777-7777-7777-777777777777',
+      email: 'opssup@kalinawbank.ph',
+      role: 'opssup',
+    });
+
+    afterEach(async () => {
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: false },
+      );
+    });
+
+    it('lists a reverted failed booking with its failure reason, idempotency key, and attempt count', async () => {
+      // Reach Pending checker while core banking is up (submitBooking's own
+      // disbursement-account-verification check would otherwise refuse the
+      // submission itself), then fail only the checker's account-creation step.
+      const appId = await inBooking();
+      await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-exc-1',
+      });
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
+      await service.checkBooking(opssup(), appId);
+
+      const exceptions = await service.bookingExceptions(TENANT_ID);
+      const row = exceptions.find((e) => e.applicationId === appId);
+      expect(row).toMatchObject({
+        idempotencyKey: 'bk-exc-1',
+        attempts: 1,
+      });
+      expect(row?.failureReason).toBeTruthy();
+    });
+
+    it('attempt count increases across repeated failures and is preserved across resubmission', async () => {
+      const appId = await inBooking();
+      await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-exc-2a',
+      });
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
+      await service.checkBooking(opssup(), appId);
+
+      // Resubmitting also goes through submitBooking's own disbursement-
+      // account-verification check, so core banking must be back up for the
+      // resubmission itself, exactly as it is for the real "fix the outage,
+      // then resubmit" operator flow this simulates.
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: false },
+      );
+      await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-exc-2b',
+      });
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
+      await service.checkBooking(opssup(), appId);
+
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.booking?.attempts).toBe(2);
+      expect(stored?.booking?.idempotencyKey).toBe('bk-exc-2b');
+    });
+
+    it('does not list a resolved (disbursed) application', async () => {
+      const appId = await inBooking();
+      await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-exc-resolved',
+      });
+      const checked = await service.checkBooking(opssup(), appId);
+      if (!checked.ok) throw new Error('expected success');
+
+      const exceptions = await service.bookingExceptions(TENANT_ID);
+      expect(exceptions.find((e) => e.applicationId === appId)).toBeUndefined();
+    });
+
+    it('computes real reconciliation counts, including a duplicate count derived from stored loan accounts', async () => {
+      const disbursedId = await inBooking();
+      await service.submitBooking(ops(), disbursedId, {
+        idempotencyKey: 'bk-rec-1',
+      });
+      const checked = await service.checkBooking(opssup(), disbursedId);
+      if (!checked.ok) throw new Error('expected success');
+
+      const failedId = await inBooking();
+      await service.submitBooking(ops(), failedId, {
+        idempotencyKey: 'bk-rec-2',
+      });
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
+      await service.checkBooking(opssup(), failedId);
+
+      const view = await service.bookingReconciliation(TENANT_ID);
+      expect(view.bookingsSent).toBeGreaterThanOrEqual(2);
+      expect(view.accountsConfirmed).toBeGreaterThanOrEqual(1);
+      expect(view.openExceptions).toBeGreaterThanOrEqual(1);
+      expect(view.duplicatesDetected).toBe(0);
+    });
+  });
+
   describe('loanForBorrower', () => {
     const OTHER_BORROWER_ID = '88888888-8888-8888-8888-888888888888';
 

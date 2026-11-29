@@ -219,6 +219,34 @@ export class CoreBankingService {
   }
 
   /**
+   * BKG-4's reconciliation "duplicates detected" count - a real query
+   * against this adapter's own account records, not a hardcoded literal.
+   * `LoanAccountEntity`'s unique `(tenant_id, application_id)` index makes
+   * this structurally always `0`; computing it still asserts that real
+   * invariant rather than asserting a constant.
+   */
+  async duplicateCount(tenantId: string): Promise<number> {
+    let rows: { count: string }[];
+    try {
+      rows = await this.loanAccounts
+        .createQueryBuilder('a')
+        .select('a.application_id', 'applicationId')
+        .addSelect('COUNT(*)', 'count')
+        .where('a.tenant_id = :tenantId', { tenantId })
+        .groupBy('a.application_id')
+        .having('COUNT(*) > 1')
+        .getRawMany();
+    } catch (err) {
+      this.logger.error(
+        'Duplicate-count read failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('core_banking_service_unavailable');
+    }
+    return rows.length;
+  }
+
+  /**
    * Straight-line principal amortization, same shape as the simulated
    * console's own `repaymentSchedule()` (`apps/web/src/mock/selectors.ts`) -
    * computed fresh from the account's stored terms every call, never read

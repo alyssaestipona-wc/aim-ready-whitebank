@@ -3,6 +3,8 @@ import {
   analyzeBankStatementResponseSchema,
   approvalsSummarySchema,
   approvePreviewResponseSchema,
+  bookingExceptionListResponseSchema,
+  bookingReconciliationResponseSchema,
   checkBookingResponseSchema,
   consentRecordsResponseSchema,
   createApplicationResponseSchema,
@@ -29,6 +31,8 @@ import {
   type AnalyzeBankStatementResponse,
   type ApprovalsSummaryResponse,
   type ApprovePreviewResponse,
+  type BookingExceptionListResponse,
+  type BookingReconciliationResponse,
   type CheckBookingResponse,
   type ConsentRecordsResponse,
   type CreateApplicationResponse,
@@ -508,5 +512,43 @@ export async function checkBooking(id: string): Promise<Result<CheckBookingRespo
   const parsed = checkBookingResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   if (!parsed.data.ok) return { ok: false, error: parsed.data.error }
+  return { ok: true, data: parsed.data }
+}
+
+export async function listBookingExceptions(): Promise<Result<BookingExceptionListResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/booking-exceptions`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = bookingExceptionListResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+export async function getBookingReconciliation(): Promise<Result<BookingReconciliationResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/booking-reconciliation`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = bookingReconciliationResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

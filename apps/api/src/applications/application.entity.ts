@@ -32,6 +32,8 @@ export type BookingState = {
   submittedBy: string;
   submittedAt: string;
   lastFailureReason: string | null;
+  /** Count of failed `checkBooking()` attempts (BKG-4), carried forward across resubmission - never reset on retry. */
+  attempts: number;
 };
 
 /**

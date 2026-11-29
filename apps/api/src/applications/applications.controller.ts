@@ -22,6 +22,8 @@ import {
   type ApprovalsSummary,
   type ApplicationDraftFields,
   type ApprovePreviewResult,
+  type BookingExceptionItem,
+  type BookingReconciliationView,
   type BorrowerApplicationListItem,
   type CheckBookingResult,
   type ConsentRecordView,
@@ -177,6 +179,26 @@ export class ApplicationsController {
   ): Promise<SegregationOfDutiesView> {
     const user = req.user!;
     return this.applications.segregationOfDuties(user.tenantId);
+  }
+
+  // Declared before `GET /:id` for the same reason as `mine` above.
+  @Get('booking-exceptions')
+  @Roles('ops', 'opssup')
+  bookingExceptions(
+    @Req() req: RequestWithSession,
+  ): Promise<BookingExceptionItem[]> {
+    const user = req.user!;
+    return this.applications.bookingExceptions(user.tenantId);
+  }
+
+  // Declared before `GET /:id` for the same reason as `mine` above.
+  @Get('booking-reconciliation')
+  @Roles('ops', 'opssup')
+  bookingReconciliation(
+    @Req() req: RequestWithSession,
+  ): Promise<BookingReconciliationView> {
+    const user = req.user!;
+    return this.applications.bookingReconciliation(user.tenantId);
   }
 
   // Declared before `GET /:id` for the same reason as `mine` above.

@@ -541,6 +541,30 @@ export const segregationOfDutiesResponseSchema = z.object({
 })
 export type SegregationOfDutiesResponse = z.infer<typeof segregationOfDutiesResponseSchema>
 
+/** BKG-4's exceptions queue: `Booking`-stage applications currently carrying a recorded core-banking failure. */
+export const bookingExceptionItemSchema = z.object({
+  applicationId: z.string().min(1),
+  productCode: z.string().min(1),
+  amount: z.number().int(),
+  tenor: z.number().int(),
+  idempotencyKey: z.string().min(1),
+  failureReason: z.string().min(1),
+  attempts: z.number().int().min(0),
+})
+export type BookingExceptionItem = z.infer<typeof bookingExceptionItemSchema>
+
+export const bookingExceptionListResponseSchema = z.array(bookingExceptionItemSchema)
+export type BookingExceptionListResponse = z.infer<typeof bookingExceptionListResponseSchema>
+
+/** BKG-4's reconciliation view: live-computed booking/core-banking counts, never cached. */
+export const bookingReconciliationResponseSchema = z.object({
+  bookingsSent: z.number().int().min(0),
+  accountsConfirmed: z.number().int().min(0),
+  openExceptions: z.number().int().min(0),
+  duplicatesDetected: z.number().int().min(0),
+})
+export type BookingReconciliationResponse = z.infer<typeof bookingReconciliationResponseSchema>
+
 /** CMP-2's "every consent in one place": tenant-wide, compliance-only, newest-first. */
 export const consentRecordSchema = z.object({
   id: z.string().min(1),

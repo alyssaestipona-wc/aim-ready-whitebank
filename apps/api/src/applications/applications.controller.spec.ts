@@ -77,6 +77,10 @@ describe('ApplicationsController roles', () => {
     expect(rolesOf(proto.segregationOfDuties)).toEqual(['compliance']);
   });
 
+  it('restricts consentRecords to the compliance role only, not every staff role', () => {
+    expect(rolesOf(proto.consentRecords)).toEqual(['compliance']);
+  });
+
   it('restricts analyzeBankStatement to the officer role only, not every staff role', () => {
     expect(rolesOf(proto.analyzeBankStatement)).toEqual(['officer']);
   });

@@ -1,48 +1,86 @@
 "use client"
 
-import { Card, ListView, PageHeader, type ListFilterDef, TabBar } from "@aim-ready/ui"
+import { Card, ListView, PageHeader, type ListFilterDef } from "@aim-ready/ui"
+import type { ConsentRecord } from "@aim-ready/contracts"
 import { useRouter } from "next/navigation"
 import * as React from "react"
 
-import { useConsole } from "@/components/use-console"
-import type { Application } from "@/mock"
+import { getConsentRecords } from "@/mock/actions/applications"
 
-type Tab = "all" | "credit" | "data" | "terms"
-const TYPE: Record<Exclude<Tab, "all">, string> = { credit: "Credit bureau check", data: "Data processing", terms: "Terms and conditions" }
-type Row = { a: Application; t: string }
+const KIND_LABEL: Record<ConsentRecord["kind"], string> = {
+  credit_check: "Credit bureau check",
+  data_processing: "Data processing",
+  terms: "Terms and conditions",
+}
 
+/**
+ * CMP-2's real "every consent in one place" screen - reads from
+ * `GET /applications/consent-records` (apps/api), compliance-only, instead
+ * of the mock store. Filter and search are client-side over the one fetched
+ * list, same convention `live-applications/page.tsx` already uses despite
+ * its own endpoint also accepting a server-side `stage` filter - the
+ * endpoint's `kind`/`search` query params exist for other callers, not this
+ * screen. This is consistent with every other real tenant-wide compliance
+ * read in this codebase (segregation-of-duties, audit log) already sending
+ * the full tenant scope to an already-role-gated compliance session.
+ */
 export default function ConsentPage() {
-  const ctx = useConsole()
   const router = useRouter()
-  const [tab, setTab] = React.useState<Tab>("all")
-  if (!ctx) return null
-  const list = ctx.s.apps.filter((a) => a.consent && a.stage !== "Draft")
-  const types = tab === "all" ? Object.values(TYPE) : [TYPE[tab]]
-  const rows: Row[] = list.flatMap((a) => types.map((t) => ({ a, t })))
-  const channels = [...new Set(list.map((a) => a.channel))].sort().map((c) => [c, c] as const)
-  const filters: ListFilterDef<Row>[] = [{ key: "channel", label: "Channel", options: channels, test: (r, v) => r.a.channel === v }]
+  const [state, setState] = React.useState<
+    { ok: true; data: ConsentRecord[] } | { ok: false; error: string } | null
+  >(null)
+  const requestIdRef = React.useRef(0)
+
+  React.useEffect(() => {
+    const requestId = ++requestIdRef.current
+    getConsentRecords().then((res) => {
+      if (requestId !== requestIdRef.current) return
+      setState(res)
+    })
+  }, [])
+
+  if (state === null) {
+    return (
+      <>
+        <PageHeader eyebrow="Compliance" title="Consent records" description="Every consent captured for real, with its terms version and time of capture." />
+        <p>Loading…</p>
+      </>
+    )
+  }
+  if (!state.ok) {
+    return (
+      <>
+        <PageHeader eyebrow="Compliance" title="Consent records" description="Every consent captured for real, with its terms version and time of capture." />
+        <p role="alert">{state.error}</p>
+      </>
+    )
+  }
+
+  const records = state.data
+  const kinds = [...new Set(records.map((r) => r.kind))].map((k) => [k, KIND_LABEL[k]] as const)
+  const filters: ListFilterDef<ConsentRecord>[] = [
+    { key: "kind", label: "Consent type", options: kinds, test: (r, v) => r.kind === v },
+  ]
+
   return (
     <>
-      <PageHeader eyebrow="Compliance" title="Consent records" description="Each consent stored separately, with its terms version, channel and time of capture." />
-      <TabBar value={tab} onChange={setTab} items={[["all", "All types"], ["credit", "Credit check"], ["data", "Data processing"], ["terms", "Terms"]]} />
+      <PageHeader eyebrow="Compliance" title="Consent records" description="Every consent captured for real, with its terms version and time of capture." />
       <Card>
         <ListView
-          key={tab}
           label="Consent records"
-          items={rows}
+          items={records}
           filters={filters}
-          searchPlaceholder="Search borrower or case ID"
-          searchText={(r) => `${r.a.name} ${r.a.id}`}
-          rowKey={(r) => `${r.a.id}-${r.t}`}
-          onRowActivate={(r) => router.push(`/applications/${r.a.id}`)}
+          searchPlaceholder="Search borrower email or application id"
+          searchText={(r) => `${r.borrowerEmail} ${r.applicationId}`}
+          rowKey={(r) => r.id}
+          onRowActivate={(r) => router.push(`/live-applications/${r.applicationId}`)}
           emptyMessage="No consent records"
           columns={[
-            { header: "Borrower", cell: (r) => r.a.name },
-            { header: "Case", cell: (r) => <span className="mono">{r.a.id}</span> },
-            { header: "Consent", cell: (r) => r.t },
-            { header: "Terms", cell: () => "v3.2" },
-            { header: "Channel", cell: (r) => r.a.channel },
-            { header: "Captured", cell: (r) => <span className="mono">{r.a.created}</span> },
+            { header: "Borrower", cell: (r) => r.borrowerEmail },
+            { header: "Case", cell: (r) => <span className="mono">{r.applicationId}</span> },
+            { header: "Consent", cell: (r) => KIND_LABEL[r.kind] },
+            { header: "Terms", cell: (r) => r.termsVersion },
+            { header: "Captured", cell: (r) => <span className="mono">{r.capturedAt}</span> },
           ]}
         />
       </Card>

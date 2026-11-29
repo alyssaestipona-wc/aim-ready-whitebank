@@ -22,6 +22,7 @@ import {
   type ApprovalsSummary,
   type ApprovePreviewResult,
   type BorrowerApplicationListItem,
+  type ConsentRecordView,
   type DecideApplicationResult,
   type PickApplicationResult,
   type RecommendApplicationResult,
@@ -39,6 +40,7 @@ import { CreateApplicationDto } from './dto/create-application.dto';
 import { CreateBranchApplicationDto } from './dto/create-branch-application.dto';
 import { CloseApplicationDto } from './dto/close-application.dto';
 import { ListApplicationsDto } from './dto/list-applications.dto';
+import { ListConsentRecordsDto } from './dto/list-consent-records.dto';
 import { DecideApplicationDto } from './dto/decide-application.dto';
 import { RequestInfoDto } from './dto/request-info.dto';
 import { RecommendApplicationDto } from './dto/recommend-application.dto';
@@ -138,6 +140,20 @@ export class ApplicationsController {
   ): Promise<SegregationOfDutiesView> {
     const user = req.user!;
     return this.applications.segregationOfDuties(user.tenantId);
+  }
+
+  // Declared before `GET /:id` for the same reason as `mine` above.
+  @Get('consent-records')
+  @Roles('compliance')
+  consentRecords(
+    @Req() req: RequestWithSession,
+    @Query() query: ListConsentRecordsDto,
+  ): Promise<ConsentRecordView[]> {
+    const user = req.user!;
+    return this.applications.consentRecords(user.tenantId, {
+      kind: query.kind,
+      search: query.search,
+    });
   }
 
   @Get(':id')

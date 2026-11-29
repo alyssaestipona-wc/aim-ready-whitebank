@@ -9,6 +9,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import {
   Between,
   DataSource,
+  In,
   IsNull,
   Not,
   QueryFailedError,
@@ -173,6 +174,17 @@ export type CleanMakerCheckerPair = {
 export type SegregationOfDutiesView = {
   blockedAttempts: BlockedSelfApproval[];
   cleanPairs: CleanMakerCheckerPair[];
+};
+
+export type ConsentRecordView = {
+  id: string;
+  kind: ConsentKind;
+  termsVersion: string;
+  capturedAt: string;
+  applicationId: string;
+  productCode: string;
+  borrowerId: string;
+  borrowerEmail: string;
 };
 
 /**
@@ -1132,6 +1144,78 @@ export class ApplicationsService {
       }));
 
     return { blockedAttempts, cleanPairs };
+  }
+
+  /**
+   * CMP-2's "every consent in one place" - tenant-wide, compliance-only,
+   * newest-first. Stitched in-memory from already-persisted rows (same
+   * style as `segregationOfDuties()` above), not a query-builder join: no
+   * raw SQL, and simple to test. Showing the borrower's own email here is
+   * deliberate - this is a compliance identity-lookup screen, not an
+   * audit-log detail blob (see design.md of `real-consent-records-screen`
+   * for why that distinction holds and INT-2/PR#27's audit-log-PII lesson
+   * does not apply here).
+   */
+  async consentRecords(
+    tenantId: string,
+    filters: { kind?: ConsentKind; search?: string } = {},
+  ): Promise<ConsentRecordView[]> {
+    let applications: ApplicationEntity[];
+    try {
+      applications = await this.applications.find({ where: { tenantId } });
+    } catch (err) {
+      this.logger.error(
+        'Consent records read failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+
+    const applicationById = new Map(applications.map((a) => [a.id, a]));
+    if (applicationById.size === 0) return [];
+
+    const consentWhere: Record<string, unknown> = {
+      applicationId: In([...applicationById.keys()]),
+    };
+    if (filters.kind) consentWhere['kind'] = filters.kind;
+
+    const consents = await this.consents.find({
+      where: consentWhere,
+      order: { capturedAt: 'DESC' },
+    });
+
+    const borrowerIds = [...new Set(applications.map((a) => a.borrowerId))];
+    const borrowers =
+      borrowerIds.length > 0
+        ? await this.users.find({ where: { id: In(borrowerIds) } })
+        : [];
+    const borrowerById = new Map(borrowers.map((u) => [u.id, u]));
+
+    let rows: ConsentRecordView[] = consents.map((c) => {
+      const application = applicationById.get(c.applicationId)!;
+      const borrower = borrowerById.get(application.borrowerId);
+      return {
+        id: c.id,
+        kind: c.kind,
+        termsVersion: c.termsVersion,
+        capturedAt: c.capturedAt.toISOString(),
+        applicationId: application.id,
+        productCode: application.productCode,
+        borrowerId: application.borrowerId,
+        borrowerEmail: borrower?.email ?? '',
+      };
+    });
+
+    if (filters.search) {
+      const needle = filters.search.toLowerCase();
+      rows = rows.filter(
+        (r) =>
+          r.borrowerEmail.toLowerCase().includes(needle) ||
+          r.applicationId === filters.search,
+      );
+    }
+
+    return rows;
   }
 
   /**

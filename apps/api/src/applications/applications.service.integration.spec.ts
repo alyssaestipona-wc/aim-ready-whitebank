@@ -76,6 +76,11 @@ describe('ApplicationsService (integration)', () => {
     'branch-returning-test@email.com',
   ];
 
+  const EXTRA_TEST_EMAILS = [
+    'other-borrower@email.com',
+    'other-tenant-borrower@email.com',
+  ];
+
   const validBranchDto = (
     over: Partial<CreateBranchApplicationDto> = {},
   ): CreateBranchApplicationDto => ({
@@ -159,7 +164,7 @@ describe('ApplicationsService (integration)', () => {
     // Same scoped cleanup, for the customer emails `createBranchAssisted`'s
     // own tests provision - see the comment above for why this is scoped by
     // email rather than a blanket DELETE.
-    for (const email of BRANCH_TEST_EMAILS) {
+    for (const email of [...BRANCH_TEST_EMAILS, ...EXTRA_TEST_EMAILS]) {
       const id = (await users.findOne({ where: { email } }))?.id;
       if (!id) continue;
       await consents.query(
@@ -2701,6 +2706,161 @@ describe('ApplicationsService (integration)', () => {
       );
       await expect(
         brokenService.segregationOfDuties(TENANT_ID),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('consentRecords', () => {
+    const consentedApplication = async (
+      over: Partial<ApplicationEntity> = {},
+    ) => {
+      const app = await applications.save(
+        applications.create({
+          tenantId: TENANT_ID,
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          // Disbursed (a closed, "not open" stage) deliberately - this
+          // describe block creates several applications against the
+          // shared TENANT_ID, and an open stage like Review would leak
+          // into the queues-and-pick describe block's own exact-match
+          // listing assertions for that same tenant.
+          stage: 'Disbursed' as const,
+          decision: { outcome: 'refer', grade: 'A' } as never,
+          ...over,
+        }),
+      );
+      await consents.save([
+        consents.create({
+          applicationId: app.id,
+          kind: 'credit_check',
+          termsVersion: 'v3.2',
+        }),
+        consents.create({
+          applicationId: app.id,
+          kind: 'terms',
+          termsVersion: 'v3.2',
+        }),
+      ]);
+      return app;
+    };
+
+    it('returns empty for a tenant with no applications', async () => {
+      const result = await service.consentRecords(`no-activity-${Date.now()}`);
+      expect(result).toEqual([]);
+    });
+
+    it('lists every consent record for the tenant, newest-first, with borrower and application details', async () => {
+      const app = await consentedApplication();
+
+      const result = await service.consentRecords(TENANT_ID);
+      expect(result.length).toBeGreaterThanOrEqual(2);
+      expect(result).toContainEqual(
+        expect.objectContaining({
+          kind: 'credit_check',
+          termsVersion: 'v3.2',
+          applicationId: app.id,
+          productCode: 'PL',
+          borrowerId,
+          borrowerEmail: 'app-intake-test@email.com',
+        }),
+      );
+      // newest-first: every capturedAt is >= the next entry's
+      for (let i = 0; i + 1 < result.length; i++) {
+        expect(new Date(result[i].capturedAt).getTime()).toBeGreaterThanOrEqual(
+          new Date(result[i + 1].capturedAt).getTime(),
+        );
+      }
+    });
+
+    it('filters by consent kind', async () => {
+      await consentedApplication();
+
+      const result = await service.consentRecords(TENANT_ID, {
+        kind: 'terms',
+      });
+      expect(result.length).toBeGreaterThanOrEqual(1);
+      expect(result.every((r) => r.kind === 'terms')).toBe(true);
+    });
+
+    it('searches by borrower email', async () => {
+      const other = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'other-borrower@email.com',
+          passwordHash: 'unused-in-this-test',
+          appScope: 'borrower',
+          role: 'borrower',
+          name: 'Other Borrower',
+        }),
+      );
+      await consentedApplication();
+      await consentedApplication({ borrowerId: other.id });
+
+      const result = await service.consentRecords(TENANT_ID, {
+        search: 'other-borrower@email.com',
+      });
+      expect(result.length).toBeGreaterThanOrEqual(1);
+      expect(
+        result.every((r) => r.borrowerEmail === 'other-borrower@email.com'),
+      ).toBe(true);
+    });
+
+    it('searches by application id', async () => {
+      const first = await consentedApplication();
+      const second = await consentedApplication();
+
+      const result = await service.consentRecords(TENANT_ID, {
+        search: second.id,
+      });
+      expect(result.length).toBeGreaterThanOrEqual(1);
+      expect(result.every((r) => r.applicationId === second.id)).toBe(true);
+      expect(result.some((r) => r.applicationId === first.id)).toBe(false);
+    });
+
+    it("never includes another tenant's consent records", async () => {
+      const otherTenantUser = await users.save(
+        users.create({
+          tenantId: 'another-tenant',
+          email: 'other-tenant-borrower@email.com',
+          passwordHash: 'unused-in-this-test',
+          appScope: 'borrower',
+          role: 'borrower',
+          name: 'Other Tenant Borrower',
+        }),
+      );
+      await consentedApplication({
+        tenantId: 'another-tenant',
+        borrowerId: otherTenantUser.id,
+      });
+
+      const result = await service.consentRecords(TENANT_ID);
+      expect(
+        result.every(
+          (r) => r.borrowerEmail !== 'other-tenant-borrower@email.com',
+        ),
+      ).toBe(true);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        find: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        users,
+        dataSource,
+        tenantConfig,
+        auditLog,
+      );
+      await expect(
+        brokenService.consentRecords(TENANT_ID),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
   });

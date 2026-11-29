@@ -71,6 +71,7 @@ describe('Applications role enforcement (e2e)', () => {
     ['POST', `/applications/${FAKE_ID}/documents`, 'approver'],
     ['PATCH', `/applications/${FAKE_ID}/documents/gov-id/verify`, 'approver'],
     ['GET', '/applications/segregation-of-duties', 'approver'],
+    ['GET', '/applications/consent-records', 'approver'],
     ['POST', `/applications/${FAKE_ID}/analyze-bank-statement`, 'approver'],
     ['PATCH', `/applications/${FAKE_ID}/accept-offer`, 'officer'],
     ['PATCH', `/applications/${FAKE_ID}/sign-documents`, 'officer'],

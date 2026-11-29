@@ -30,10 +30,16 @@ convention. Alternative considered: denormalizing borrower email onto
 that's already reachable via `applicationId` → `borrowerId` → `UserEntity`,
 and would go stale if an email ever changed.
 
-**Search/filter server-side, not client-side**: kind filter and
-email/application-id search are query parameters on the new endpoint,
-consistent with every other filtered list in this codebase (e.g.
-`list-applications.dto.ts`'s `stage` filter).
+**The endpoint supports `kind`/`search` query params, but the screen itself
+filters client-side over the one fetched list** - same convention
+`live-applications/page.tsx` already uses (its own `stage`/`product`
+filters are client-side in `ListView` despite `list-applications.dto.ts`
+supporting a server-side `stage` param). The endpoint's own filter/search
+params exist for other callers (e.g. a future CLI or a different screen),
+not this one; sending the full tenant's consent records to an
+already-role-gated compliance session in one call matches every other real
+tenant-wide compliance read already in this codebase (segregation-of-duties,
+audit log).
 
 **Route placement**: added to the existing `applications.controller.ts`
 (same module `ConsentEntity`/`segregationOfDuties()` already live in), not a

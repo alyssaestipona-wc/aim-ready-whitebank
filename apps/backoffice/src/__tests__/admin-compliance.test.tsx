@@ -4,7 +4,6 @@ import { describe, expect, it } from "vitest"
 
 import AmlPage from "@/app/(console)/compliance/aml/page"
 import AuditLogPage from "@/app/(console)/compliance/audit/page"
-import ConsentPage from "@/app/(console)/compliance/consent/page"
 import GovernancePage from "@/app/(console)/compliance/governance/page"
 import RelatedPartyPage from "@/app/(console)/compliance/related/page"
 import { allowed } from "@/lib/access"
@@ -45,11 +44,8 @@ describe("compliance views", () => {
     expect(screen.getAllByRole("button", { name: "Mark reviewed and export" })).toHaveLength(3)
   })
 
-  it("consent, related-party and governance render paginated lists", () => {
-    setup("compliance", "/compliance/consent")
-    const c = renderWithToasts(<ConsentPage />)
-    expect(rows()).toHaveLength(10)
-    c.unmount()
+  it("related-party and governance render paginated lists", () => {
+    setup("compliance", "/compliance/related")
     const r = renderWithToasts(<RelatedPartyPage />)
     expect(rows()).toHaveLength(10)
     r.unmount()

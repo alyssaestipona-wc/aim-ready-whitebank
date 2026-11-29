@@ -2903,10 +2903,12 @@ describe('ApplicationsService (integration)', () => {
       });
       expect(log?.detail).toMatchObject({
         borrowerId: customer!.id,
-        borrowerEmail: 'branch-walkin-test@email.com',
         ok: true,
         applicationId: result.applicationId,
       });
+      // No borrower contact detail in the audit log, per AGENTS.md's "No PII
+      // in logs" rule - borrowerId alone is sufficient to correlate.
+      expect(log?.detail).not.toHaveProperty('borrowerEmail');
     });
 
     it('reuses the same customer record for a returning email instead of provisioning a duplicate', async () => {

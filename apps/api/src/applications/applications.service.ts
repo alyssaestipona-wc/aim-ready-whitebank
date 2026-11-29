@@ -601,7 +601,6 @@ export class ApplicationsService {
         reason: 'branch_assisted_intake',
         detail: {
           borrowerId,
-          borrowerEmail: email,
           ok: result.ok,
           applicationId: result.ok ? result.applicationId : null,
         },

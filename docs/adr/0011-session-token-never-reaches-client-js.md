@@ -57,18 +57,29 @@ records the one `apps/web` now uses, meant to be mirrored into
   a real JWT for client code to decode (and no exploitable reason to need
   one - the identity cookie supplies the one non-secret value the UI used
   from it).
-- `apps/backoffice` and `apps/admin` still have the original bug as of this
-  change; they need the identical pattern applied (sign-in/register through
-  local route handlers, a catch-all authenticated proxy route, a
-  non-secret identity cookie for UI-only reads, the same-origin session
-  cookie set `HttpOnly`). `apps/admin`'s distinct cookie name
+- `apps/backoffice` now has the identical pattern applied (same-origin
+  `api/auth/login`/`api/auth/verify-code`/`api/auth/logout` route handlers,
+  a catch-all authenticated `api/proxy/[...path]` route, a non-secret
+  `wbl_staff_identity` cookie carrying `{sub, role, email}` for UI-only
+  reads, the same-origin `wbl_staff_session` cookie set `HttpOnly`).
+  `apps/backoffice`'s two-step (password, then code) sign-in splits the
+  pattern slightly from `apps/web`'s one-step flow: `api/auth/login` only
+  relays the pending-login token (already safe for the client to hold,
+  see `fix/mfa-code-not-in-client-token`), and `api/auth/verify-code` is
+  the one that actually sets the real HttpOnly session cookie, decoding
+  the freshly-issued token server-side to also return `sub` (needed by
+  the live case screen's self-approval display check) in the response
+  body alongside `role`/`email`. `src/lib/decode-session-token.ts` was
+  deleted the same way `apps/web`'s was: no client-held real JWT is left
+  to decode.
+- `apps/admin` still has the original bug as of this change; it needs the
+  identical pattern applied next. `apps/admin`'s distinct cookie name
   (`wbl_admin_session`) and `appScope: "admin"` check must be preserved
   when that lands.
-- Every `apps/web` call to apps/api now has one extra network hop (browser
-  → `apps/web`'s own server → `apps/api`) instead of going directly from
-  the browser to `apps/api`. Negligible on this scale; the alternative
-  (keeping the token client-readable) is the vulnerability this change
-  closes.
-- A reviewer should not expect `apps/backoffice`/`apps/admin` changes in
-  this PR - they're tracked as separate follow-up work sharing this same
-  design.
+- Every `apps/web`/`apps/backoffice` call to apps/api now has one extra
+  network hop (browser → the app's own server → `apps/api`) instead of
+  going directly from the browser to `apps/api`. Negligible on this scale;
+  the alternative (keeping the token client-readable) is the vulnerability
+  this change closes.
+- A reviewer should not expect `apps/admin` changes in this PR - it's
+  tracked as separate follow-up work sharing this same design.

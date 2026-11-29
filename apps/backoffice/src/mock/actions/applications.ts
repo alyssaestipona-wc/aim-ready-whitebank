@@ -4,6 +4,7 @@ import {
   approvalsSummarySchema,
   approvePreviewResponseSchema,
   checkBookingResponseSchema,
+  consentRecordsResponseSchema,
   createApplicationResponseSchema,
   createBranchApplicationRequestSchema,
   decideApplicationRequestSchema,
@@ -28,6 +29,7 @@ import {
   type ApprovalsSummaryResponse,
   type ApprovePreviewResponse,
   type CheckBookingResponse,
+  type ConsentRecordsResponse,
   type CreateApplicationResponse,
   type CreateBranchApplicationRequest,
   type DecideApplicationRequest,
@@ -345,6 +347,30 @@ export async function getSegregationOfDuties(): Promise<Result<SegregationOfDuti
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = segregationOfDutiesResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+export async function getConsentRecords(filters: { kind?: string; search?: string } = {}): Promise<Result<ConsentRecordsResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  const params = new URLSearchParams()
+  if (filters.kind) params.set("kind", filters.kind)
+  if (filters.search) params.set("search", filters.search)
+  const qs = params.toString()
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/consent-records${qs ? `?${qs}` : ""}`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = consentRecordsResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

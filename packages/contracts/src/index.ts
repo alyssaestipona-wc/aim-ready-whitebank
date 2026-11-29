@@ -432,6 +432,23 @@ export const segregationOfDutiesResponseSchema = z.object({
 })
 export type SegregationOfDutiesResponse = z.infer<typeof segregationOfDutiesResponseSchema>
 
+/** CMP-2's "every consent in one place": tenant-wide, compliance-only, newest-first. */
+export const consentRecordSchema = z.object({
+  id: z.string().min(1),
+  kind: z.enum(['credit_check', 'data_processing', 'terms']),
+  termsVersion: z.string().min(1),
+  capturedAt: z.string().min(1),
+  applicationId: z.string().min(1),
+  productCode: z.string().min(1),
+  borrowerId: z.string().min(1),
+  /** Empty when no matching borrower record exists (orphaned data), never caller-supplied. */
+  borrowerEmail: z.string(),
+})
+export type ConsentRecord = z.infer<typeof consentRecordSchema>
+
+export const consentRecordsResponseSchema = z.array(consentRecordSchema)
+export type ConsentRecordsResponse = z.infer<typeof consentRecordsResponseSchema>
+
 export const uploadDocumentRequestSchema = z.object({
   itemId: z.string().min(1),
   fileName: z.string().min(1),

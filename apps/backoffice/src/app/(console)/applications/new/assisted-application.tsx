@@ -2,7 +2,6 @@
 
 import { Button, Checkbox, ConfirmDialog, EmptyState, Input, Label, MoneyInput, NativeSelect, NativeSelectOption, PageHeader, StatusPill, cn, useToast } from "@aim-ready/ui"
 import { fromCentavos, monthlyPayment, toCentavos } from "@aim-ready/core"
-import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
 import * as React from "react"
 
@@ -107,10 +106,8 @@ export function AssistedApplication() {
   return (
     <>
       <div className="mb-2.5 text-[12.5px] text-muted-foreground">
-        <Link href="/applications" className="text-muted-foreground no-underline hover:text-strong">
-          Applications
-        </Link>{" "}
-        / New assisted application
+        {/* No link back to a list - "All applications" was retired (see access.ts); this page is reached only as a deep link (new, or ?draft=) from a case's own actions. */}
+        Applications / New assisted application
       </div>
       <PageHeader eyebrow="Applications" title="New assisted application" description="For walk-in customers. Same form rules, consents and decision pipeline as Kalinaw Bank online." />
       <Split

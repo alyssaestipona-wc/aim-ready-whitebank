@@ -7,6 +7,7 @@ import { BorrowerProfileEntity } from '../applications/borrower-profile.entity';
 import { ConsentEntity } from '../applications/consent.entity';
 import { AuditLogEntity } from '../audit-log/audit-log.entity';
 import { TenantConfigEntity } from '../tenant-config/tenant-config.entity';
+import { LoanAccountEntity } from '../core-banking/loan-account.entity';
 
 /**
  * Local PostgreSQL defaults match the `aimready`/`aimready_dev` role and
@@ -27,6 +28,7 @@ export const dataSourceOptions: DataSourceOptions = {
     BorrowerProfileEntity,
     AuditLogEntity,
     TenantConfigEntity,
+    LoanAccountEntity,
   ],
   migrations: [__dirname + '/migrations/*.{ts,js}'],
   synchronize: false,

@@ -14,9 +14,25 @@ export type ApplicationStage =
   | 'Offer'
   | 'Documentation'
   | 'Booking'
+  | 'Pending checker'
   | 'Declined'
   | 'Disbursed'
   | 'Withdrawn';
+
+/**
+ * Written once by `submitBooking()` and updated by `checkBooking()` - the
+ * maker-checker booking workflow's own small state, same jsonb-column
+ * convention as `recommendation`/`documents`/`bankStatementAnalysis`. Not a
+ * loan account (that lives in the separate `core-banking` capability) -
+ * just the idempotency key, who submitted it, and the last simulated
+ * failure reason, if any.
+ */
+export type BookingState = {
+  idempotencyKey: string;
+  submittedBy: string;
+  submittedAt: string;
+  lastFailureReason: string | null;
+};
 
 /**
  * The owning officer's recommendation on a `Review`-stage application,
@@ -97,9 +113,11 @@ export class ApplicationEntity {
    * reaching a terminal stage), this is now also advanced for real by the
    * owning borrower via `acceptOffer()` (Offer -> Documentation) and
    * `signClosingDocuments()` (Documentation -> Booking, once every closing
-   * document is signed) - see design.md of `document-signing`. `Booking` is
-   * terminal for this slice; Epic 7's actual booking/disbursement logic is
-   * out of scope.
+   * document is signed) - see design.md of `document-signing`. `Booking`
+   * also now advances for real via the maker-checker booking workflow
+   * (`submitBooking()`/`checkBooking()`, BKG-2): `Booking` -> `Pending
+   * checker` -> `Disbursed` (or back to `Booking` on a simulated
+   * core-banking failure) - see design.md of `real-booking-and-disbursement`.
    */
   @Column({ type: 'varchar' })
   stage!: ApplicationStage;
@@ -163,6 +181,10 @@ export class ApplicationEntity {
    */
   @Column({ name: 'bank_statement_analysis', type: 'jsonb', nullable: true })
   bankStatementAnalysis!: BankStatementAnalysis | null;
+
+  /** `null` until the application is first submitted for booking (BKG-2). */
+  @Column({ type: 'jsonb', nullable: true })
+  booking!: BookingState | null;
 
   @CreateDateColumn({ name: 'created_at' })
   createdAt!: Date;

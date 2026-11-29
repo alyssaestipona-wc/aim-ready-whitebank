@@ -9,6 +9,7 @@ import { CalculatorController } from './calculator.controller';
 import { ApplicationsService } from './applications.service';
 import { AuditLogModule } from '../audit-log/audit-log.module';
 import { TenantConfigModule } from '../tenant-config/tenant-config.module';
+import { CoreBankingModule } from '../core-banking/core-banking.module';
 import { UserEntity } from '../users/user.entity';
 
 @Module({
@@ -21,6 +22,7 @@ import { UserEntity } from '../users/user.entity';
     ]),
     TenantConfigModule,
     AuditLogModule,
+    CoreBankingModule,
   ],
   controllers: [ApplicationsController, CalculatorController],
   providers: [ApplicationsService],

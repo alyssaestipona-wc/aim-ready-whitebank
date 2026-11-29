@@ -86,6 +86,11 @@ describe('ApplicationsController roles', () => {
   it('restricts analyzeBankStatement to the officer role only, not every staff role', () => {
     expect(rolesOf(proto.analyzeBankStatement)).toEqual(['officer']);
   });
+
+  it('restricts submitBooking to ops and checkBooking to opssup', () => {
+    expect(rolesOf(proto.submitBooking)).toEqual(['ops']);
+    expect(rolesOf(proto.checkBooking)).toEqual(['opssup']);
+  });
 });
 
 /**

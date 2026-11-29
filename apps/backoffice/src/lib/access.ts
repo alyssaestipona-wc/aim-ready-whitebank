@@ -10,7 +10,7 @@ export type SessionRole = AccessRole | "opssup"
 export type RouteKey =
   | "queues" | "sla" | "live-sla" | "approvals" | "live-approvals" | "live-matrix"
   | "apps" | "new-app" | "intake" | "live-apps" | "live-new-app"
-  | "signing" | "booking" | "disbursements" | "exceptions"
+  | "signing" | "booking" | "live-booking" | "disbursements" | "exceptions"
   | "dash-funnel" | "dash-sla" | "dash-decision" | "dash-reg"
   | "audit" | "consent" | "aml" | "related" | "governance" | "live-segregation"
   | "products" | "workflows" | "matrix" | "templates" | "notifications" | "decisioning" | "models" | "integrations" | "users" | "tenant"
@@ -48,6 +48,7 @@ export const NAV: NavGroup[] = [
     items: [
       { key: "signing", label: "Documents and signing", path: "/signing", roles: ["ops", "compliance"] },
       { key: "booking", label: "Booking", path: "/booking", roles: ["ops", "compliance"] },
+      { key: "live-booking", label: "Real booking queue", path: "/live-booking", roles: ["ops"] },
       { key: "disbursements", label: "Disbursements", path: "/disbursements", roles: ["ops", "compliance"] },
       { key: "exceptions", label: "Booking exceptions", path: "/exceptions", roles: ["ops", "compliance"] },
     ],

@@ -11,24 +11,17 @@ import {
   simulateNewBorrowerProfile,
 } from '@aim-ready/core';
 
-import type {
-  LoginResponse,
-  RegisterResponse,
-  VerifyCodeResponse,
-} from '@aim-ready/contracts';
+import type { LoginResponse, RegisterResponse } from '@aim-ready/contracts';
 
 import { BorrowerProfileEntity } from '../applications/borrower-profile.entity';
 import { UserEntity } from '../users/user.entity';
 import { TokenService } from './token.service';
-import { PendingLoginStore } from './pending-login.store';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
-import type { VerifyCodeDto } from './dto/verify-code.dto';
 
 const GENERIC_ERROR = 'Email or password is incorrect.';
 const ADMIN_REFUSED_ON_STAFF_PATH =
   'Tenant administrators sign in at the separate admin console.';
-const INVALID_CODE = 'That code is incorrect. Try again.';
 const REGISTER_ERROR = "That email can't be used. Try a different one.";
 const POSTGRES_UNIQUE_VIOLATION = '23505';
 const PASSWORD_HASH_ROUNDS = 10;
@@ -44,7 +37,6 @@ export class AuthService {
     private readonly users: Repository<UserEntity>,
     private readonly dataSource: DataSource,
     private readonly tokens: TokenService,
-    private readonly pendingLogins: PendingLoginStore,
   ) {}
 
   async login(dto: LoginDto): Promise<LoginResponse> {
@@ -79,67 +71,22 @@ export class AuthService {
     const passwordOk = await bcrypt.compare(dto.password, user.passwordHash);
     if (!passwordOk) return { ok: false, error: GENERIC_ERROR };
 
-    if (user.appScope === 'borrower') {
-      const token = this.tokens.signSession({
-        sub: user.id,
-        tenantId: user.tenantId,
-        appScope: user.appScope,
-        role: user.role,
-        email: user.email,
-      });
-      return {
-        ok: true,
-        kind: 'session',
-        token,
-        role: user.role,
-        email: user.email,
-      };
-    }
-
-    // Staff and admin accounts need the six-digit code step before a session
-    // is issued. The code is generated and kept server-side only
-    // (PendingLoginStore) - the client, including this pendingToken, never
-    // carries anything the code could be recovered from.
-    const { pendingId, code } = this.pendingLogins.create({
+    // Every scope (borrower, staff, admin) gets a session in one step on
+    // correct credentials - the staff/admin six-digit verification-code
+    // step this used to require has been removed.
+    const token = this.tokens.signSession({
       sub: user.id,
       tenantId: user.tenantId,
       appScope: user.appScope,
       role: user.role,
       email: user.email,
     });
-    const pendingToken = this.tokens.signPending({ pendingId });
-    // The code itself is never logged (it is a credential); only that one was
-    // issued. No PII (email) in this line, per AGENTS.md's logging rule.
-    this.logger.log(
-      `Verification code issued for tenant ${user.tenantId} (simulated delivery, not sent)`,
-    );
-    return {
-      ok: true,
-      kind: 'code-required',
-      pendingToken,
-      ...(process.env.NODE_ENV === 'production' ? {} : { devCode: code }),
-    };
-  }
-
-  verifyCode(dto: VerifyCodeDto): VerifyCodeResponse {
-    const pending = this.tokens.verifyPending(dto.pendingToken);
-    if (!pending) return { ok: false, error: INVALID_CODE };
-    const claims = this.pendingLogins.consume(pending.pendingId, dto.code);
-    if (!claims) return { ok: false, error: INVALID_CODE };
-
-    const token = this.tokens.signSession({
-      sub: claims.sub,
-      tenantId: claims.tenantId,
-      appScope: claims.appScope,
-      role: claims.role,
-      email: claims.email,
-    });
     return {
       ok: true,
       kind: 'session',
       token,
-      role: claims.role,
-      email: claims.email,
+      role: user.role,
+      email: user.email,
     };
   }
 

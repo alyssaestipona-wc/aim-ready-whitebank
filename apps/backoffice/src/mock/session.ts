@@ -2,7 +2,7 @@
 
 /**
  * The real session bearer token lives only in a server-side HttpOnly cookie
- * (`SESSION_COOKIE`), set by `app/api/auth/verify-code/route.ts` and read by
+ * (`SESSION_COOKIE`), set by `app/api/auth/login/route.ts` and read by
  * `src/proxy.ts`/`app/api/proxy/[...path]/route.ts` - never reachable from
  * this (or any) client-side code (docs/adr/0011, fixing the whole-app bug
  * scan's "session token stealable via XSS" finding).

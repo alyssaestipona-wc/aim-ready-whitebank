@@ -2,7 +2,7 @@
 
 /**
  * The real session token is never readable here - it lives only in an
- * HttpOnly cookie set server-side by `api/auth/verify-code`, which
+ * HttpOnly cookie set server-side by `api/auth/login`, which
  * `src/proxy.ts` and `api/proxy/[...path]` verify server-side on every
  * request (docs/adr/0011). This module only tracks a non-secret "signed in
  * as admin" marker (`IDENTITY_COOKIE`) for UI rendering - it is never the
@@ -34,7 +34,7 @@ export function getSessionRole(): RoleKey | null {
 
 /**
  * Writes the non-secret identity cookie and notifies listeners. Call after
- * `api/auth/verify-code` (sign-in) or `api/auth/logout` (sign-out)
+ * `api/auth/login` (sign-in) or `api/auth/logout` (sign-out)
  * responds - those routes only set/clear the real HttpOnly cookie
  * server-side, so this is what actually updates this tab's UI. Signing out
  * always clears this locally regardless of whether the network call to

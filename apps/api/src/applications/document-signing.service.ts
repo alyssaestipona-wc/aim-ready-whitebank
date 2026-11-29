@@ -22,7 +22,7 @@ const DEMO_CERT_PASSPHRASE = 'whitebank-lending-demo-signing-cert';
  *
  * The signing certificate is self-signed - generated once per process via
  * `node-forge` and cached in memory, same single-instance rationale as
- * `PendingLoginStore`/`DocumentStorageService` (see ADR-0012). It is
+ * `DocumentStorageService` (see ADR-0012). It is
  * explicitly demo-grade and swappable for a real bank-issued certificate
  * in production; nothing in this build claims it is anything else. The
  * signature it produces is still a genuine, independently verifiable

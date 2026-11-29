@@ -7,7 +7,7 @@ The identity service in `apps/api` issues and verifies sessions for every staff,
 ## Requirements
 
 ### Requirement: Login verifies credentials against stored accounts
-The API SHALL expose a login endpoint that checks an email and password against a persisted, tenant-scoped account record with a hashed password. It SHALL return a generic error for both an unknown email and a wrong password, revealing neither which email exists. An account with no password set yet (a branch-provisioned customer, before any "claim your account" flow exists) SHALL be refused with that same generic error, checked before any password comparison is attempted.
+The API SHALL expose a login endpoint that checks an email and password against a persisted, tenant-scoped account record with a hashed password. It SHALL return a generic error for both an unknown email and a wrong password, revealing neither which email exists. An account with no password set yet (a branch-provisioned customer, before any "claim your account" flow exists) SHALL be refused with that same generic error, checked before any password comparison is attempted. Every account scope (borrower, staff, tenant-administrator) SHALL receive a signed session immediately on correct credentials, in one step - there is no separate verification-code step for any scope.
 
 #### Scenario: Unknown email
 - **GIVEN** no account exists for an email
@@ -27,40 +27,12 @@ The API SHALL expose a login endpoint that checks an email and password against 
 #### Scenario: Correct credentials for a staff or admin account
 - **GIVEN** a seeded staff or tenant-administrator account
 - **WHEN** login is called with its correct email and password
-- **THEN** the API responds with a success result indicating a verification code step is required, and does not yet issue a session
+- **THEN** the API responds with a success result carrying a signed session for that account, in one step, with no further verification required
 
 #### Scenario: Account with no password set yet
 - **GIVEN** an account provisioned with no password (branch-assisted intake)
 - **WHEN** login is called with that email and any password, including an empty string
 - **THEN** the API responds with the same generic "Email or password is incorrect." error, and never attempts a password-hash comparison
-
-### Requirement: Two-step verification for staff and admin accounts
-The API SHALL require a second, six-digit verification-code step for staff and tenant-administrator accounts before issuing a session. The code SHALL be bound to the specific login attempt and SHALL be rejected if it does not match or if no password step preceded it. The code SHALL be generated and held server-side only, never embedded in or recoverable from any token or value given to the client, so that holding the pending-login token alone never reveals the code. An account SHALL be locked out of further attempts on a given pending login after 5 consecutive incorrect codes, even if a subsequently-submitted code would otherwise have matched.
-
-#### Scenario: Correct code issues a session
-- **GIVEN** a staff account that completed the password step
-- **WHEN** the matching six-digit code is submitted
-- **THEN** the API issues a signed session for that account
-
-#### Scenario: Incorrect code
-- **GIVEN** a staff account that completed the password step
-- **WHEN** a code that does not match is submitted
-- **THEN** the API responds with an error and does not issue a session
-
-#### Scenario: Code without a prior password step
-- **GIVEN** no completed password step for an account
-- **WHEN** a verification code is submitted on its own
-- **THEN** the API rejects the request and does not issue a session
-
-#### Scenario: The code is never recoverable from the pending-login token
-- **GIVEN** a staff account that completed the password step
-- **WHEN** the resulting pending-login token's own payload is decoded, with no access to the server's signing secret
-- **THEN** the decoded payload does not contain the verification code in any form
-
-#### Scenario: Too many incorrect attempts locks out the pending login
-- **GIVEN** a staff account that completed the password step
-- **WHEN** 5 consecutive incorrect codes have been submitted for that pending login
-- **THEN** the API rejects every further code submitted against it, including the originally-correct code
 
 ### Requirement: Tenant-administrator accounts are refused on the staff login path
 The login endpoint SHALL distinguish the seeded tenant-administrator account from staff accounts and refuse it when presented through the staff console's login path, matching the existing console-specific refusal message.

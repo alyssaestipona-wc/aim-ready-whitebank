@@ -18,8 +18,7 @@ signing certificate exists in this environment.
 ## Decision
 **Storage**: local disk under `apps/api`'s own process
 (`DocumentStorageService`, `DOCUMENT_STORAGE_DIR`), matching this
-codebase's established single-instance deployment model - the same
-rationale `PendingLoginStore`'s in-memory store already uses. A real
+codebase's established single-instance deployment model. A real
 multi-instance deployment would swap this one service for an
 S3-compatible client behind the same narrow `save()`/`read()` interface;
 nothing else in the codebase needs to change when that happens.

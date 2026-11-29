@@ -65,7 +65,7 @@ export const FLAGS_COOKIE = "wbl_admin_flags"
  * Non-secret, client-readable companion to the real (HttpOnly, server-only)
  * session cookie: just a "signed in as admin" marker, for UI only. Never
  * carries the bearer token itself - the real auth boundary is the HttpOnly
- * `wbl_admin_session` cookie set by `api/auth/verify-code`, verified
+ * `wbl_admin_session` cookie set by `api/auth/login`, verified
  * server-side by `src/proxy.ts` and `api/proxy/[...path]` (docs/adr/0011).
  */
 export const IDENTITY_COOKIE = "wbl_admin_identity"

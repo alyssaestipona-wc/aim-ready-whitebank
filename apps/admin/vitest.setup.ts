@@ -6,9 +6,11 @@ import { DEMO_PASSWORD, USERS } from "./src/mock/constants"
 import { nav } from "./src/__tests__/nav-mock"
 
 /**
- * Stands in for apps/api's real `/auth/login` and `/auth/verify-code` for
- * admin scope, so every existing test that signs in through
- * `checkCredentials`/`verifyCode` keeps working without a live backend.
+ * Stands in for this app's own same-origin `/api/auth/login` route (its
+ * trimmed `{ok, role}` response shape, not apps/api's raw one, which also
+ * carries kind/token), so every existing test that signs in through
+ * `signIn()` keeps working without a live backend. One step - the
+ * six-digit verification-code step this used to require has been removed.
  * Individual tests override this with `mockImplementationOnce` (or
  * `mockRejectedValueOnce`) to exercise the identity-service-unavailable path.
  */
@@ -20,18 +22,6 @@ vi.stubGlobal(
       const { email, password } = JSON.parse(String(init?.body ?? "{}")) as { email?: string; password?: string }
       const e = String(email ?? "").trim().toLowerCase()
       if (e !== USERS.admin.email || password !== DEMO_PASSWORD) return json({ ok: false, error: "Email or password is incorrect." })
-      return json({ ok: true, kind: "code-required", pendingToken: JSON.stringify({ role: "admin" }), devCode: "000000" })
-    }
-    // Stands in only for this app's own same-origin api/auth/verify-code
-    // route (what the client actually calls) - its trimmed {ok, role}
-    // response shape, not apps/api's raw shape (which also carries
-    // kind/token). The route's own dedicated tests (api-auth-routes.test.ts)
-    // cover the real HttpOnly-cookie-setting behavior against apps/api's
-    // actual response shape.
-    if (String(url).endsWith("/auth/verify-code")) {
-      const { pendingToken, code } = JSON.parse(String(init?.body ?? "{}")) as { pendingToken?: string; code?: string }
-      const pending = JSON.parse(pendingToken ?? "{}") as { role?: string }
-      if (pending.role !== "admin" || !/^\d{6}$/.test(String(code ?? "").trim())) return json({ ok: false, error: "That code is incorrect. Try again." })
       return json({ ok: true, role: "admin" })
     }
     throw new Error(`unmocked fetch: ${String(url)}`)

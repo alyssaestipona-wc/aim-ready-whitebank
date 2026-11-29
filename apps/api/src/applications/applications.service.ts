@@ -1794,6 +1794,9 @@ export class ApplicationsService {
       verifiedAt: null,
       storageKey,
     };
+    const superseded = (application.documents ?? []).find(
+      (d) => d.itemId === item.itemId,
+    );
     const existing = (application.documents ?? []).filter(
       (d) => d.itemId !== item.itemId,
     );
@@ -1804,11 +1807,20 @@ export class ApplicationsService {
       documents,
     );
     if (!written) {
+      // The new file was already saved, but no checklist item now points to
+      // it - remove it rather than leaking it, same as a superseded
+      // re-upload below.
+      await this.documentStorage.delete(storageKey);
       return {
         ok: false,
         error:
           'This application’s documents changed in the meantime. Reload and try again.',
       };
+    }
+    // Only delete the superseded file once its replacement is durably
+    // referenced - never before the write that stops pointing at it.
+    if (superseded?.storageKey) {
+      await this.documentStorage.delete(superseded.storageKey);
     }
     return {
       ok: true,
@@ -2109,17 +2121,24 @@ export class ApplicationsService {
     ) {
       throw new NotFoundException();
     }
-    const recommendation = application.recommendation;
-    if (application.stage !== 'Offer' || !recommendation) {
+    if (application.stage !== 'Offer') {
       throw new BadRequestException('Application has no approved terms yet.');
     }
     const grade = application.decision.grade;
     if (!grade) {
       throw new BadRequestException('Application has no approved terms yet.');
     }
+    // A straight-through auto-approve (DEC-1) never goes through an
+    // officer's `recommend()` - `application.recommendation` is `null` and
+    // the applicant's own originally-requested amount/tenor ARE the
+    // approved terms (nothing adjusted them). Same fallback `acceptOffer()`
+    // uses; an auto-approved application reaches `Offer` this way in
+    // practice, so this isn't a theoretical case.
+    const amount = application.recommendation?.amount ?? application.amount;
+    const tenor = application.recommendation?.tenor ?? application.tenor;
     return disclosure({
-      principal: recommendation.amount,
-      months: recommendation.tenor,
+      principal: amount,
+      months: tenor,
       monthlyAddOnRatePct: GRADE_RATE[grade],
       feeRate:
         PRODUCTS[application.productCode as keyof typeof PRODUCTS].feeRate,
@@ -2255,10 +2274,8 @@ export class ApplicationsService {
     // the applicant's own originally-requested amount/tenor ARE the
     // approved terms (nothing adjusted them). Only a counter-offer or an
     // approver-approved recommendation carries its own, possibly
-    // different, amount/tenor - same fallback `disclosureForBorrower()`'s
-    // sibling logic would need if it were ever called for a never-
-    // recommended application (today it isn't, since every existing
-    // caller reaches `Offer` via `recommend()`+`decide()` in practice).
+    // different, amount/tenor - same fallback `disclosureForBorrower()`
+    // uses for the same reason.
     const amount = application.recommendation?.amount ?? application.amount;
     const tenor = application.recommendation?.tenor ?? application.tenor;
     const grade = application.decision.grade;
@@ -2447,11 +2464,17 @@ export class ApplicationsService {
     const documents = (application.documents ?? []).map((d) => {
       if (!pending.some((p) => p.itemId === d.itemId)) return d;
       const s = signed.get(d.itemId);
+      // A pending item with no `storageKey` never gets a real signed file
+      // (the loop above skips it) - never mark it 'Signed' without one.
+      // Not reachable through this service's own code paths today; only a
+      // defensive guard against stale/legacy data.
+      if (!s) return d;
       return {
         ...d,
         status: 'Signed' as const,
         verifiedAt: now,
-        ...(s ? { storageKey: s.storageKey, sizeBytes: s.sizeBytes } : {}),
+        storageKey: s.storageKey,
+        sizeBytes: s.sizeBytes,
       };
     });
     const written = await this.writeDocumentsAndStage(

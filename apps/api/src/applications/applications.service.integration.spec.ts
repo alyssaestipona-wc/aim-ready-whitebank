@@ -2077,7 +2077,7 @@ describe('ApplicationsService (integration)', () => {
       ).rejects.toBeInstanceOf(BadRequestException);
     });
 
-    it('refuses an Offer-stage application with no recommendation', async () => {
+    it('falls back to the application’s own requested amount/tenor for a straight-through auto-approve (no recommendation)', async () => {
       const app = await applications.save(
         applications.create({
           tenantId: TENANT_ID,
@@ -2089,7 +2089,28 @@ describe('ApplicationsService (integration)', () => {
           obligations: 750_000,
           purpose: 'Home improvement',
           stage: 'Offer' as const,
-          decision: { outcome: 'refer', grade: 'A' } as never,
+          decision: { outcome: 'approve', grade: 'A' } as never,
+          recommendation: null,
+        }),
+      );
+      const result = await service.disclosureForBorrower(user(), app.id);
+      expect(result.principal).toBe(15_000_000);
+      expect(result.months).toBe(24);
+    });
+
+    it('still refuses an Offer-stage application with no recommendation and no grade', async () => {
+      const app = await applications.save(
+        applications.create({
+          tenantId: TENANT_ID,
+          borrowerId,
+          productCode: 'PL',
+          amount: 15_000_000,
+          tenor: 24,
+          income: 6_800_000,
+          obligations: 750_000,
+          purpose: 'Home improvement',
+          stage: 'Offer' as const,
+          decision: { outcome: 'refer', grade: null } as never,
           recommendation: null,
         }),
       );

@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
+import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
 
 import { Injectable } from '@nestjs/common';
@@ -34,5 +34,15 @@ export class DocumentStorageService {
 
   async read(storageKey: string): Promise<Buffer> {
     return readFile(join(this.root, storageKey));
+  }
+
+  /**
+   * Removes a previously-saved file - used when a checklist item is
+   * re-uploaded and its old `storageKey` is about to be replaced, so the
+   * superseded file doesn't linger on disk forever. Best-effort: a missing
+   * file (already gone, or never written) is not an error.
+   */
+  async delete(storageKey: string): Promise<void> {
+    await rm(join(this.root, storageKey), { force: true });
   }
 }

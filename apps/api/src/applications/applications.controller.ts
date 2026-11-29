@@ -17,6 +17,8 @@ import { FileInterceptor } from '@nestjs/platform-express';
 import { memoryStorage } from 'multer';
 import type { Response } from 'express';
 
+import { DOCUMENT_SIZE_LIMIT_MB } from './policy';
+
 import type { Disclosure } from '@aim-ready/core';
 import type { CreateApplicationResponse } from '@aim-ready/contracts';
 
@@ -385,7 +387,12 @@ export class ApplicationsController {
   @Post(':id/documents')
   @Roles('officer')
   @HttpCode(200)
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: DOCUMENT_SIZE_LIMIT_MB * 1024 * 1024 },
+    }),
+  )
   uploadDocument(
     @Req() req: RequestWithSession,
     @Param('id') id: string,
@@ -452,7 +459,12 @@ export class ApplicationsController {
   @Post(':id/analyze-bank-statement')
   @Roles('officer')
   @HttpCode(200)
-  @UseInterceptors(FileInterceptor('file', { storage: memoryStorage() }))
+  @UseInterceptors(
+    FileInterceptor('file', {
+      storage: memoryStorage(),
+      limits: { fileSize: DOCUMENT_SIZE_LIMIT_MB * 1024 * 1024 },
+    }),
+  )
   analyzeBankStatement(
     @Req() req: RequestWithSession,
     @Param('id') id: string,

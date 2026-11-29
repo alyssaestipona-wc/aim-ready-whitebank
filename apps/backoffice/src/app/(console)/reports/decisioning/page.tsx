@@ -47,6 +47,7 @@ export default function DecisioningDashboard() {
           <b>{killSwitch ? "Kill switch is on." : "Credit bureau unavailable."}</b> Every new application is going to manual review, which is why referrals are up.
         </Note>
       )}
+      <p className="text-xs text-muted-foreground">Illustrative sample data — no real volume/override tracking exists yet (only the kill-switch/bureau-down state above is real).</p>
       <KpiGrid>
         <Kpi label="Straight-through rate" value="64%" sub="30 days · target 60%+" />
         <Kpi label="Override rate" value="7.8%" sub="of referred cases" />

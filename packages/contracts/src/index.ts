@@ -684,6 +684,13 @@ export const approvalAuthorityResponseSchema = z.object({
 })
 export type ApprovalAuthorityResponse = z.infer<typeof approvalAuthorityResponseSchema>
 
+/** A real, read-only view of whether the kill switch or a bureau outage is forcing manual review - see the Decisioning dashboard, DEC-7. */
+export const decisioningStatusResponseSchema = z.object({
+  killSwitch: z.boolean(),
+  bureauDown: z.boolean(),
+})
+export type DecisioningStatusResponse = z.infer<typeof decisioningStatusResponseSchema>
+
 /**
  * The one seeded checklist for requesting information from a borrower -
  * single source of truth for both apps/api's `@IsIn` validation whitelist

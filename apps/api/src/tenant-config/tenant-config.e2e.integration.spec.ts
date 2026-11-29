@@ -112,6 +112,37 @@ describe('Tenant config role enforcement (e2e)', () => {
     expect(res.status).toBe(401);
   });
 
+  it.each(['officer', 'approver', 'risk', 'compliance'])(
+    'lets the %s staff role read the real decisioning status (DEC-7)',
+    async (role) => {
+      const server = app.getHttpServer() as Server;
+      const res = await request(server)
+        .get('/tenant-config/decisioning-status')
+        .set('Authorization', `Bearer ${sessionFor(role, 'staff')}`);
+      expect(res.status).toBe(200);
+      const body = res.body as { killSwitch: boolean; bureauDown: boolean };
+      expect(typeof body.killSwitch).toBe('boolean');
+      expect(typeof body.bureauDown).toBe('boolean');
+      expect(body).not.toHaveProperty('approverAmountLimit');
+    },
+  );
+
+  it('refuses a non-permitted staff role on the decisioning-status endpoint', async () => {
+    const server = app.getHttpServer() as Server;
+    const res = await request(server)
+      .get('/tenant-config/decisioning-status')
+      .set('Authorization', `Bearer ${sessionFor('branch', 'staff')}`);
+    expect(res.status).toBe(401);
+  });
+
+  it('refuses the admin role on the decisioning-status endpoint (staff only)', async () => {
+    const server = app.getHttpServer() as Server;
+    const res = await request(server)
+      .get('/tenant-config/decisioning-status')
+      .set('Authorization', `Bearer ${sessionFor('admin')}`);
+    expect(res.status).toBe(401);
+  });
+
   it('rejects a non-array approverGrades with a 400, not a 500', async () => {
     const server = app.getHttpServer() as Server;
     const res = await request(server)

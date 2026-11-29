@@ -13,6 +13,11 @@ export type ApprovalAuthority = {
   approverGrades: string[];
 };
 
+export type DecisioningStatus = {
+  killSwitch: boolean;
+  bureauDown: boolean;
+};
+
 @Controller('tenant-config')
 @Roles('admin')
 export class TenantConfigController {
@@ -41,6 +46,23 @@ export class TenantConfigController {
       approverAmountLimit: cfg.approverAmountLimit,
       approverGrades: cfg.approverGrades,
     };
+  }
+
+  /**
+   * Narrower than `GET /tenant-config` (no delegated-authority fields) -
+   * the Decisioning dashboard (DEC-7) needs to show whether the kill
+   * switch or a bureau outage is forcing every new application to manual
+   * review, not the whole admin-only tenant-config surface. Same pattern
+   * as `getApprovalAuthority` above.
+   */
+  @Get('decisioning-status')
+  @Roles('officer', 'approver', 'risk', 'compliance')
+  async getDecisioningStatus(
+    @Req() req: RequestWithSession,
+  ): Promise<DecisioningStatus> {
+    const user = req.user!;
+    const cfg = await this.tenantConfig.get(user.tenantId);
+    return { killSwitch: cfg.killSwitch, bureauDown: cfg.bureauDown };
   }
 
   @Patch()

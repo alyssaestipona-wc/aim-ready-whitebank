@@ -1,26 +1,53 @@
 "use client"
 
 import { BarChart, PageHeader, StatusPill, StaticTable } from "@aim-ready/ui"
+import type { DecisioningStatusResponse } from "@aim-ready/contracts"
+import * as React from "react"
 
 import { Kpi, KpiGrid, Note, Section } from "@/components/bits"
 import { useConsole } from "@/components/use-console"
 import { decisionStats, MODEL_VERSION, products } from "@/mock"
+import { getDecisioningStatus } from "@/mock/actions/tenant-config"
 
+/**
+ * DEC-7: the kill-switch/bureau-down banner and the "Mode" column below
+ * read the real tenant-config state (apps/api), not the simulated store -
+ * these are the two conditions DEC-7's AC requires be visible here, and
+ * they're exactly what apps/admin's real Decisioning controls screen can
+ * actually change. Everything else on this dashboard (volume/mix/override
+ * stats, per-product automation mode) stays illustrative sample data -
+ * there's no real equivalent data source for it in this build.
+ */
 export default function DecisioningDashboard() {
   const ctx = useConsole()
+  const [real, setReal] = React.useState<DecisioningStatusResponse | null>(null)
+
+  React.useEffect(() => {
+    let cancelled = false
+    getDecisioningStatus().then((res) => {
+      if (!cancelled && res.ok) setReal(res.data)
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
   if (!ctx) return null
   const { s } = ctx
   const st = decisionStats(s)
   const C = s.cfg
   const P = products(s)
+  const killSwitch = real?.killSwitch ?? false
+  const bureauDown = real?.bureauDown ?? false
   return (
     <>
       <PageHeader eyebrow="Reports" title="Decisioning dashboard" description="Straight-through rate, decision mix and overrides per product. Shows automation mode next to the mix, so a mode change explains a shift." />
-      {(C.killSwitch || C.bureauDown) && (
+      {(killSwitch || bureauDown) && (
         <Note tone="warn">
-          <b>{C.killSwitch ? "Kill switch is on." : "Credit bureau unavailable."}</b> Every new application is going to manual review, which is why referrals are up.
+          <b>{killSwitch ? "Kill switch is on." : "Credit bureau unavailable."}</b> Every new application is going to manual review, which is why referrals are up.
         </Note>
       )}
+      <p className="text-xs text-muted-foreground">Illustrative sample data — no real volume/override tracking exists yet (only the kill-switch/bureau-down state above is real).</p>
       <KpiGrid>
         <Kpi label="Straight-through rate" value="64%" sub="30 days · target 60%+" />
         <Kpi label="Override rate" value="7.8%" sub="of referred cases" />
@@ -28,7 +55,7 @@ export default function DecisioningDashboard() {
         <Kpi label="Decisions today" value="1,642" sub={`bank-wide · ${st.n} in this demo`} />
       </KpiGrid>
       <div className="grid grid-cols-1 gap-3.5 lg:grid-cols-2">
-        <Section title="Decision mix, 30 days">
+        <Section title="Decision mix, 30 days" tag="Illustrative sample data">
           <BarChart
             label="Decision mix"
             max={100}
@@ -39,7 +66,7 @@ export default function DecisioningDashboard() {
             ]}
           />
         </Section>
-        <Section title="Top referral triggers">
+        <Section title="Top referral triggers" tag="Illustrative sample data">
           <BarChart
             label="Top referral triggers"
             max={41}
@@ -53,15 +80,15 @@ export default function DecisioningDashboard() {
           />
         </Section>
       </div>
-      <Section title="Automation by product" flush className="mt-3.5">
+      <Section title="Automation by product" tag="Mode is real · Straight-through/Mix are illustrative sample data" flush className="mt-3.5">
         <StaticTable
           head={["Product", "Mode", "Model", "Straight-through", "Mix (approve / refer / decline)"]}
           rows={(["PL", "SL"] as const).map((k) => {
             const m = C.automation[k]
-            const label = C.killSwitch ? "Kill switch on" : C.bureauDown ? "Bureau down: manual" : m === "live" ? "Live" : m === "shadow" ? "Shadow mode" : "Off"
+            const label = killSwitch ? "Kill switch on" : bureauDown ? "Bureau down: manual" : m === "live" ? "Live" : m === "shadow" ? "Shadow mode" : "Off"
             return [
               P[k].name,
-              <StatusPill key="m" tone={C.killSwitch || C.bureauDown ? "bad" : m === "live" ? "ok" : "warn"}>{label}</StatusPill>,
+              <StatusPill key="m" tone={killSwitch || bureauDown ? "bad" : m === "live" ? "ok" : "warn"}>{label}</StatusPill>,
               <span key="mo" className="mono">{MODEL_VERSION}</span>,
               k === "PL" ? "61%" : "72%",
               k === "PL" ? "55 / 36 / 9" : "64 / 30 / 6",

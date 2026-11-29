@@ -24,4 +24,13 @@ describe('TenantConfigController roles', () => {
       'compliance',
     ]);
   });
+
+  it('overrides getDecisioningStatus to officer/approver/risk/compliance, not admin', () => {
+    expect(rolesOf(proto.getDecisioningStatus)).toEqual([
+      'officer',
+      'approver',
+      'risk',
+      'compliance',
+    ]);
+  });
 });

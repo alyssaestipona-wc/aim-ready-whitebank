@@ -14,8 +14,8 @@ function mockFetchOnce(status: number, body: unknown) {
 }
 
 const RECORDS = [
-  { id: "c1", kind: "credit_check", termsVersion: "v3.2", capturedAt: "2026-11-29T00:00:00.000Z", applicationId: "app-1", productCode: "PL", borrowerId: "b1", borrowerEmail: "borrower-one@email.com" },
-  { id: "c2", kind: "terms", termsVersion: "v3.2", capturedAt: "2026-11-29T00:01:00.000Z", applicationId: "app-2", productCode: "SL", borrowerId: "b2", borrowerEmail: "borrower-two@email.com" },
+  { id: "c1", kind: "credit_check", termsVersion: "v3.2", capturedAt: "2026-11-29T00:00:00.000Z", channel: "digital", applicationId: "app-1", productCode: "PL", borrowerId: "b1", borrowerEmail: "borrower-one@email.com" },
+  { id: "c2", kind: "terms", termsVersion: "v3.2", capturedAt: "2026-11-29T00:01:00.000Z", channel: "branch", applicationId: "app-2", productCode: "SL", borrowerId: "b2", borrowerEmail: "borrower-two@email.com" },
 ]
 
 describe("real consent records screen", () => {
@@ -42,6 +42,17 @@ describe("real consent records screen", () => {
     await waitFor(() => expect(screen.getByText("borrower-one@email.com")).toBeInTheDocument())
 
     await userEvent.selectOptions(screen.getByRole("combobox", { name: "Consent type" }), "Terms and conditions")
+    expect(screen.queryByText("borrower-one@email.com")).not.toBeInTheDocument()
+    expect(screen.getByText("borrower-two@email.com")).toBeInTheDocument()
+  })
+
+  it("filters by channel", async () => {
+    setup("compliance", "/compliance/consent")
+    mockFetchOnce(200, RECORDS)
+    renderWithToasts(<ConsentPage />)
+    await waitFor(() => expect(screen.getByText("borrower-one@email.com")).toBeInTheDocument())
+
+    await userEvent.selectOptions(screen.getByRole("combobox", { name: "Channel" }), "Branch")
     expect(screen.queryByText("borrower-one@email.com")).not.toBeInTheDocument()
     expect(screen.getByText("borrower-two@email.com")).toBeInTheDocument()
   })

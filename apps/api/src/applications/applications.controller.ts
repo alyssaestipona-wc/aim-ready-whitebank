@@ -189,6 +189,7 @@ export class ApplicationsController {
     const user = req.user!;
     return this.applications.consentRecords(user.tenantId, {
       kind: query.kind,
+      channel: query.channel,
       search: query.search,
     });
   }

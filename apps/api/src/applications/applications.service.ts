@@ -41,7 +41,11 @@ import {
   type DocumentItem,
   type Recommendation,
 } from './application.entity';
-import { ConsentEntity, type ConsentKind } from './consent.entity';
+import {
+  ConsentEntity,
+  type ConsentChannel,
+  type ConsentKind,
+} from './consent.entity';
 import { AuditLogService } from '../audit-log/audit-log.service';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
 import {
@@ -205,6 +209,7 @@ export type ConsentRecordView = {
   kind: ConsentKind;
   termsVersion: string;
   capturedAt: string;
+  channel: ConsentChannel;
   applicationId: string;
   productCode: string;
   borrowerId: string;
@@ -475,7 +480,7 @@ export class ApplicationsService {
     user: SessionUser,
     dto: CreateApplicationDto,
   ): Promise<CreateApplicationResult> {
-    return this.submitApplication(user.sub, user.tenantId, dto);
+    return this.submitApplication(user.sub, user.tenantId, dto, 'digital');
   }
 
   /**
@@ -577,16 +582,18 @@ export class ApplicationsService {
    * Shared by the borrower's own real `create()` and the branch-officer
    * `createBranchAssisted()` path (INT-2) - identical validation, decision
    * pipeline and transaction, parameterized only by which real borrower id
-   * the application is filed against. Never called with an id the caller
-   * doesn't already have real authority over: `create()` passes the
-   * caller's own `sub`; `createBranchAssisted()` passes a borrower id it
-   * just provisioned or looked up itself, never one taken from request
-   * input on behalf of an already-authenticated borrower caller.
+   * the application is filed against, and which channel it was submitted
+   * on (INT-4). Never called with an id the caller doesn't already have
+   * real authority over: `create()` passes the caller's own `sub`;
+   * `createBranchAssisted()` passes a borrower id it just provisioned or
+   * looked up itself, never one taken from request input on behalf of an
+   * already-authenticated borrower caller.
    */
   private async submitApplication(
     borrowerId: string,
     tenantId: string,
     dto: CreateApplicationDto,
+    channel: ConsentChannel,
   ): Promise<CreateApplicationResult> {
     const missing = (
       [
@@ -700,6 +707,7 @@ export class ApplicationsService {
                 applicationId: application.id,
                 kind,
                 termsVersion: TERMS_VERSION,
+                channel,
               }),
             ),
           );
@@ -827,6 +835,7 @@ export class ApplicationsService {
       borrowerId,
       officer.tenantId,
       dto,
+      'branch',
     );
 
     try {
@@ -1344,7 +1353,11 @@ export class ApplicationsService {
    */
   async consentRecords(
     tenantId: string,
-    filters: { kind?: ConsentKind; search?: string } = {},
+    filters: {
+      kind?: ConsentKind;
+      channel?: ConsentChannel;
+      search?: string;
+    } = {},
   ): Promise<ConsentRecordView[]> {
     let applications: ApplicationEntity[];
     try {
@@ -1364,6 +1377,7 @@ export class ApplicationsService {
       applicationId: In([...applicationById.keys()]),
     };
     if (filters.kind) consentWhere['kind'] = filters.kind;
+    if (filters.channel) consentWhere['channel'] = filters.channel;
 
     const consents = await this.consents.find({
       where: consentWhere,
@@ -1385,6 +1399,7 @@ export class ApplicationsService {
         kind: c.kind,
         termsVersion: c.termsVersion,
         capturedAt: c.capturedAt.toISOString(),
+        channel: c.channel,
         applicationId: application.id,
         productCode: application.productCode,
         borrowerId: application.borrowerId,

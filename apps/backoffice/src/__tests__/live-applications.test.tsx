@@ -66,6 +66,7 @@ const DETAIL = {
     { itemId: "income-proof", label: "Payslip", status: "Missing" },
   ],
   bankStatementAnalysis: null,
+  borrowerProfile: null,
 }
 
 const REVIEW_DETAIL = { ...DETAIL, stage: "Review", assigneeId: "officer", aiRecommendation: { decision: "approve", amount: 15_000_000, tenor: 24 } }

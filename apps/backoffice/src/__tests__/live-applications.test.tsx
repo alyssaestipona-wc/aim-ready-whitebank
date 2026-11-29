@@ -751,3 +751,74 @@ describe("bank statement analysis", () => {
     expect(screen.queryByText("Bank statement analysis")).not.toBeInTheDocument()
   })
 })
+
+const BORROWER_PROFILE_DETAIL = {
+  ...DETAIL,
+  borrowerProfile: {
+    bureauScore: 650,
+    tradeLines: 1,
+    utilisationPct: 0,
+    delinquencies: 0,
+    depositBalance: 5_000_000,
+    monthlyInflows: 3_000_000,
+    existingLoans: 0,
+    governmentIdMasked: "•••• •••• 1234",
+  },
+}
+
+describe("bureau and relationship", () => {
+  it("shows the borrower's bureau score, trade lines, utilisation, delinquencies, deposit balance, monthly inflows, and existing-loans count", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, BORROWER_PROFILE_DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Bureau & relationship")).toBeInTheDocument())
+    expect(screen.getByText(/Bureau score: 650/)).toBeInTheDocument()
+    expect(screen.getByText(/Trade lines: 1/)).toBeInTheDocument()
+    expect(screen.getByText(/Utilisation: 0%/)).toBeInTheDocument()
+    expect(screen.getByText(/Delinquencies: 0/)).toBeInTheDocument()
+    expect(screen.getByText(/Deposit balance: /)).toBeInTheDocument()
+    expect(screen.getByText(/Monthly inflows: /)).toBeInTheDocument()
+    expect(screen.getByText(/Existing loans: 0/)).toBeInTheDocument()
+  })
+
+  it("shows nothing extra when there is no borrower profile", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Application app-1")).toBeInTheDocument())
+    expect(screen.queryByText("Bureau & relationship")).not.toBeInTheDocument()
+  })
+
+  it("shows the government ID masked by default, with a Reveal action", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, BORROWER_PROFILE_DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText(/Government ID: •••• •••• 1234/)).toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Reveal" })).toBeInTheDocument()
+  })
+
+  it("shows the real, unmasked value for the rest of the page view after selecting Reveal", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, BORROWER_PROFILE_DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reveal" })).toBeInTheDocument())
+
+    mockFetchOnce(200, { governmentId: "1234-5678-9012" })
+    await userEvent.click(screen.getByRole("button", { name: "Reveal" }))
+    await waitFor(() => expect(screen.getByText(/Government ID: 1234-5678-9012/)).toBeInTheDocument())
+    expect(screen.queryByRole("button", { name: "Reveal" })).not.toBeInTheDocument()
+  })
+
+  it("shows an inline error without crashing the page when a reveal fails", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, BORROWER_PROFILE_DETAIL)
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByRole("button", { name: "Reveal" })).toBeInTheDocument())
+
+    mockFetchOnce(500, {})
+    await userEvent.click(screen.getByRole("button", { name: "Reveal" }))
+    await waitFor(() => expect(screen.getByRole("alert")).toBeInTheDocument())
+    expect(screen.getByText(/Government ID: •••• •••• 1234/)).toBeInTheDocument()
+    expect(screen.getByRole("button", { name: "Reveal" })).toBeInTheDocument()
+  })
+})

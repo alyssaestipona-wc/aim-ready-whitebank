@@ -30,8 +30,8 @@ const redirectTo = (res: Response) => res.headers.get("location")
 const CASES: Array<[SessionRole, string, string]> = [
   ["branch", "/live-applications", "/compliance/audit"],
   ["officer", "/applications/new", "/booking"],
-  ["approver", "/approvals", "/applications/new"],
-  ["ops", "/booking", "/approvals"],
+  ["approver", "/live-approvals", "/applications/new"],
+  ["ops", "/booking", "/live-approvals"],
   ["opssup", "/exceptions", "/applications"],
   ["risk", "/config/decisioning", "/compliance/audit"],
   ["compliance", "/compliance/aml", "/applications/new"],

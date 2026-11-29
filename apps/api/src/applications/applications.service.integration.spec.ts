@@ -2732,6 +2732,103 @@ describe('ApplicationsService (integration)', () => {
     });
   });
 
+  describe('bookingChecklist', () => {
+    const inDocumentation = async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const accepted = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      if (!accepted.ok) throw new Error('expected success');
+      return result.applicationId;
+    };
+
+    const inBooking = async () => {
+      const appId = await inDocumentation();
+      const signed = await service.signClosingDocuments(user(), appId, {
+        typedName: 'Test Borrower',
+        agree: true,
+      });
+      if (!signed.ok) throw new Error('expected success');
+      return appId;
+    };
+
+    it('reports every item passing for a fully-ready Booking-stage application', async () => {
+      const appId = await inBooking();
+      const res = await service.bookingChecklist(user(), appId);
+      if (!res.ok) throw new Error('expected success');
+      expect(res.items).toHaveLength(4);
+      expect(res.items.every((i) => i.pass)).toBe(true);
+      expect(res.items.map((i) => i.label)).toEqual([
+        'Approvals complete',
+        'Documents signed',
+        'KYC valid within 12 months',
+        'Disbursement account verified',
+      ]);
+    });
+
+    it('refuses for a Documentation-stage application - the checklist is only meaningful once Booking stage is reached', async () => {
+      const appId = await inDocumentation();
+      const res = await service.bookingChecklist(user(), appId);
+      expect(res).toEqual({
+        ok: false,
+        error: 'This application is not at the booking stage.',
+      });
+    });
+
+    it("fails KYC when the borrower's registration is more than 12 months old", async () => {
+      const appId = await inBooking();
+      await users.query('UPDATE users SET created_at = $1 WHERE id = $2', [
+        new Date(Date.now() - 13 * 30 * 24 * 60 * 60 * 1000),
+        borrowerId,
+      ]);
+      const res = await service.bookingChecklist(user(), appId);
+      if (!res.ok) throw new Error('expected success');
+      const kyc = res.items.find(
+        (i) => i.label === 'KYC valid within 12 months',
+      );
+      expect(kyc).toMatchObject({ pass: false });
+    });
+
+    it('fails disbursement-account verification when core banking is down, without ever submitting the booking', async () => {
+      const appId = await inBooking();
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: true },
+      );
+      const res = await service.bookingChecklist(user(), appId);
+      if (!res.ok) throw new Error('expected success');
+      const account = res.items.find(
+        (i) => i.label === 'Disbursement account verified',
+      );
+      expect(account).toMatchObject({ pass: false });
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Booking');
+      await tenantConfigRepo.update(
+        { tenantId: TENANT_ID },
+        { coreBankingDown: false },
+      );
+    });
+
+    it('refuses for an application not at the booking stage', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const res = await service.bookingChecklist(user(), result.applicationId);
+      expect(res).toEqual({
+        ok: false,
+        error: 'This application is not at the booking stage.',
+      });
+    });
+
+    it('is read-only: calling it never changes the application stage', async () => {
+      const appId = await inBooking();
+      await service.bookingChecklist(user(), appId);
+      await service.bookingChecklist(user(), appId);
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Booking');
+    });
+  });
+
   describe('checkBooking', () => {
     const inDocumentation = async () => {
       const result = await service.create(user(), validDto());

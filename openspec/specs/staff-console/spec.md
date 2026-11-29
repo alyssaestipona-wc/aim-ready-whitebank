@@ -200,7 +200,7 @@ The real application detail screen SHALL offer Approve, Decline, and Return to o
 - **THEN** no decision is sent and the application is unchanged
 
 ### Requirement: Real approvals queue for the approver role
-The console SHALL offer a real (non-simulated) approvals queue screen, reading from `apps/api`, distinct from the existing simulated `/approvals` screen and from the existing real applications list. It SHALL list real `Approval`-stage applications.
+The console SHALL offer a real (non-simulated) approvals queue screen, reading from `apps/api`. It SHALL list real `Approval`-stage applications. It SHALL be the approver role's default landing screen.
 
 #### Scenario: Approver opens the real approvals queue
 - **GIVEN** a signed-in approver with real `Approval`-stage applications in their tenant
@@ -211,6 +211,11 @@ The console SHALL offer a real (non-simulated) approvals queue screen, reading f
 - **GIVEN** a staff user who is not an approver
 - **WHEN** they open the console's navigation
 - **THEN** the real approvals queue route is not offered, and a direct request for it is refused
+
+#### Scenario: Approver signs in and lands on the real approvals queue
+- **GIVEN** an approver's valid credentials
+- **WHEN** they sign in
+- **THEN** they land directly on the real approvals queue
 
 ### Requirement: The real approvals queue shows real KPI tiles
 The real approvals queue SHALL show KPI tiles (waiting on the approver, decided today, overrides this week, median time to decide), computed from real data, never hardcoded.
@@ -646,7 +651,9 @@ The console SHALL offer a real (non-simulated) consent records screen, reading f
 - **THEN** the screen shows only records captured on that channel
 
 ### Requirement: Real booking queue screen for loan operations
-The console SHALL offer a real (non-simulated) booking queue screen, reading from `apps/api`, reachable only by `ops` and `opssup` roles. It SHALL list real `Booking` and `Pending checker` stage applications, let an `ops` user submit a ready application for booking, and let an `opssup` user check a submitted one. It SHALL also offer an exceptions section listing `Booking`-stage applications with a recorded failure (product, amount, tenor, failure reason, idempotency key, attempt count) with a retry action that resubmits using the application's existing idempotency key, and a reconciliation section showing bookings sent, accounts confirmed, open exceptions, and duplicates detected, computed fresh on load.
+The console SHALL offer a real (non-simulated) booking queue screen, reading from `apps/api`, reachable only by `ops` and `opssup` roles. It SHALL be `ops` and `opssup`'s default landing screen. It SHALL list real `Booking` and `Pending checker` stage applications, let an `ops` user submit a ready application for booking, and let an `opssup` user check a submitted one. It SHALL also offer an exceptions section listing `Booking`-stage applications with a recorded failure (product, amount, tenor, failure reason, idempotency key, attempt count) with a retry action that resubmits using the application's existing idempotency key, and a reconciliation section showing bookings sent, accounts confirmed, open exceptions, and duplicates detected, computed fresh on load.
+
+Before submission, the screen SHALL show the real pre-booking checklist (approvals complete, documents signed, KYC valid within 12 months, disbursement account verified), computed live with no side effects, and SHALL disable submission until every item passes, naming the outstanding item when it does not.
 
 #### Scenario: Ops submits a booking from the queue screen
 - **GIVEN** a signed-in `ops` user viewing a `Booking`-stage application with documents fully signed
@@ -682,6 +689,21 @@ The console SHALL offer a real (non-simulated) booking queue screen, reading fro
 - **GIVEN** a staff user viewing the booking queue screen
 - **WHEN** the reconciliation section loads
 - **THEN** it shows bookings sent, accounts confirmed, open exceptions, and duplicates detected, freshly computed from `apps/api`, not a cached or hardcoded value
+
+#### Scenario: Ops and opssup sign in and land on the real booking queue
+- **GIVEN** an `ops` or `opssup` user's valid credentials
+- **WHEN** they sign in
+- **THEN** they land directly on the real booking queue
+
+#### Scenario: Selecting a Booking-stage row shows its real pre-booking checklist
+- **GIVEN** an `ops` user on the booking queue screen with a `Booking`-stage row
+- **WHEN** they select that row
+- **THEN** the screen shows the real pass/fail state of every pre-booking checklist item for that application
+
+#### Scenario: Submission is disabled until every checklist item passes
+- **GIVEN** a selected `Booking`-stage row with at least one failing checklist item
+- **WHEN** the `ops` user views the submit action
+- **THEN** it is disabled and names the outstanding item
 
 ### Requirement: Real application detail shows bureau/relationship data and a masked, revealable government ID
 The real application detail screen SHALL show the borrower's bureau score, trade lines, utilisation, delinquencies, deposit balance, monthly inflows, and existing-loans count, alongside the government ID masked by default. A "Reveal" action SHALL show the real, unmasked ID for the remainder of that page view.

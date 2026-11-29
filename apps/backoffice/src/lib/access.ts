@@ -8,7 +8,7 @@ export type AccessRole = "branch" | "officer" | "approver" | "ops" | "risk" | "c
 export type SessionRole = AccessRole | "opssup"
 
 export type RouteKey =
-  | "sla" | "live-sla" | "approvals" | "live-approvals" | "live-matrix"
+  | "sla" | "live-sla" | "live-approvals" | "live-matrix"
   | "apps" | "new-app" | "intake" | "live-apps" | "live-new-app"
   | "signing" | "booking" | "live-booking" | "disbursements" | "exceptions"
   | "dash-funnel" | "dash-sla" | "dash-decision" | "dash-reg"
@@ -27,8 +27,7 @@ export const NAV: NavGroup[] = [
     items: [
       { key: "sla", label: "SLA watch", path: "/sla", roles: W },
       { key: "live-sla", label: "Real SLA watch", path: "/live-sla", roles: W },
-      { key: "approvals", label: "Approvals", path: "/approvals", roles: ["approver", "compliance"] },
-      { key: "live-approvals", label: "Real approvals", path: "/live-approvals", roles: ["approver"] },
+      { key: "live-approvals", label: "Approvals", path: "/live-approvals", roles: ["approver"] },
       { key: "live-matrix", label: "Real delegated authority", path: "/live-matrix", roles: ["approver", "risk", "compliance"] },
     ],
   },
@@ -46,10 +45,16 @@ export const NAV: NavGroup[] = [
     group: "Closing and booking",
     items: [
       { key: "signing", label: "Documents and signing", path: "/signing", roles: ["ops", "compliance"] },
-      { key: "booking", label: "Booking", path: "/booking", roles: ["ops", "compliance"] },
-      { key: "live-booking", label: "Real booking queue", path: "/live-booking", roles: ["ops"] },
+      { key: "live-booking", label: "Booking", path: "/live-booking", roles: ["ops"] },
       { key: "disbursements", label: "Disbursements", path: "/disbursements", roles: ["ops", "compliance"] },
-      { key: "exceptions", label: "Booking exceptions", path: "/exceptions", roles: ["ops", "compliance"] },
+      // "booking"/"exceptions" are kept (not retired) only because the still-
+      // existing simulated case-detail screen's own booking-stage action
+      // (components/case/actions-card.tsx) links into them internally - they
+      // are no longer anyone's default landing and are labeled accordingly
+      // so they read as the legacy/simulated walkthrough, not a competing
+      // real option, now that `/live-booking` covers BKG-1..5 for real.
+      { key: "booking", label: "Booking (simulated walkthrough)", path: "/booking", roles: ["ops", "compliance"] },
+      { key: "exceptions", label: "Booking exceptions (simulated walkthrough)", path: "/exceptions", roles: ["ops", "compliance"] },
     ],
   },
   {
@@ -102,7 +107,7 @@ export function baseOf(role: SessionRole): AccessRole {
 }
 
 export const LANDING: Record<SessionRole, RouteKey> = {
-  branch: "live-apps", officer: "live-apps", approver: "approvals", ops: "booking", opssup: "booking", risk: "dash-decision", compliance: "audit",
+  branch: "live-apps", officer: "live-apps", approver: "live-approvals", ops: "live-booking", opssup: "live-booking", risk: "dash-decision", compliance: "audit",
 }
 
 export function pathOf(key: RouteKey): string {

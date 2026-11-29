@@ -31,6 +31,7 @@ import {
   type ApprovalsSummary,
   type ApplicationDraftFields,
   type ApprovePreviewResult,
+  type BookingChecklistResult,
   type BookingExceptionItem,
   type BookingReconciliationView,
   type BorrowerApplicationListItem,
@@ -548,6 +549,19 @@ export class ApplicationsController {
       { sub: user.sub, tenantId: user.tenantId },
       id,
       dto,
+    );
+  }
+
+  @Get(':id/booking-checklist')
+  @Roles('ops', 'opssup')
+  bookingChecklist(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+  ): Promise<BookingChecklistResult> {
+    const user = req.user!;
+    return this.applications.bookingChecklist(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
     );
   }
 

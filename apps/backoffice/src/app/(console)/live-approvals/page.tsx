@@ -16,8 +16,9 @@ function medianText(minutes: number | null): string {
 
 /**
  * Real `Approval`-stage applications and real KPI tiles, backed by
- * apps/api - distinct from the simulated `/approvals` (mock store, hardcoded
- * KPI numbers) and from `/live-applications` (shaped for the officer's
+ * apps/api - this is now the approver's default landing (WF-7/WF-9). The
+ * simulated `/approvals` screen it used to compete with has been retired;
+ * distinct from `/live-applications` (shaped for the officer's
  * My/Team/Unassigned queues, not this approver-scoped view).
  */
 export default function LiveApprovalsPage() {
@@ -61,8 +62,8 @@ export default function LiveApprovalsPage() {
     <>
       <PageHeader
         eyebrow="My work"
-        title="Real approvals"
-        description="Applications recommended for your decision, from the real borrower channel."
+        title="Approvals"
+        description="Applications recommended for your decision."
       />
       <KpiGrid>
         <Kpi label="Waiting on you" value={summary?.waitingOnMe ?? "—"} />
@@ -81,7 +82,7 @@ export default function LiveApprovalsPage() {
           <p>Loading…</p>
         ) : (
           <ListView
-            label="Real approvals"
+            label="Approvals"
             items={items}
             filters={[]}
             searchPlaceholder="Search application ID"

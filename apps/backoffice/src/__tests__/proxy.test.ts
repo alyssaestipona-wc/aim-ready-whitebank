@@ -32,7 +32,7 @@ const CASES: Array<[SessionRole, string, string]> = [
   ["officer", "/applications/new", "/booking"],
   ["approver", "/live-approvals", "/applications/new"],
   ["ops", "/booking", "/live-approvals"],
-  ["opssup", "/exceptions", "/applications"],
+  ["opssup", "/exceptions", "/compliance/audit"],
   ["risk", "/config/decisioning", "/compliance/audit"],
   ["compliance", "/compliance/aml", "/applications/new"],
 ]

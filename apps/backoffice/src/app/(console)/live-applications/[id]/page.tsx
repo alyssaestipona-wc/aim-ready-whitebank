@@ -46,6 +46,43 @@ type Decision = {
   modelVersion: string
   reasons: { t: string; pos: boolean }[]
   rules: { id: string; name: string; res: "p" | "w" | "f"; val: string }[]
+  /** Present on every real `DecisionRecord` (packages/core) - omitted above until now, not actually missing from the API response. */
+  bands: { approve: number; decline: number }
+  inputs: {
+    product: string
+    amount: number
+    age: number
+    sanctions: boolean
+    defaulted: boolean
+    bureau: string
+    years: number
+    dti: number
+    mismatch: number
+    stable: boolean
+  }
+}
+
+/** WF-4's stage tracker, adapted to the real stage set - no real `'Submitted'`/`'Checks'` stage exists (the decision pipeline runs synchronously at creation, so an application is already past both the moment it's queryable), and `'Info requested'`/`'Pending checker'` are real sub-states of `'Review'`/`'Booking'` for tracker purposes, same collapse the simulated screen's own tracker used. */
+const REAL_STAGES = ["Review", "Approval", "Offer", "Documentation", "Booking", "Disbursed"] as const
+const REAL_TRACK_MAP: Record<string, (typeof REAL_STAGES)[number]> = { "Info requested": "Review", "Pending checker": "Booking" }
+
+function StageTracker({ stage }: { stage: string }) {
+  const stopped = stage === "Declined" || stage === "Withdrawn"
+  const steps = stopped ? (["Review", "Approval", stage] as const) : REAL_STAGES
+  const current = REAL_TRACK_MAP[stage] ?? stage
+  const ci = REAL_STAGES.indexOf(current as (typeof REAL_STAGES)[number])
+  return (
+    <ol aria-label="Stage tracker" style={{ display: "flex", listStyle: "none", padding: 0, gap: 8, overflowX: "auto" }}>
+      {steps.map((st, i) => {
+        const state = stopped ? (i < 2 ? "done" : "stop") : i < ci ? "done" : i === ci ? "cur" : "todo"
+        return (
+          <li key={st} aria-current={state === "cur" ? "step" : undefined}>
+            <Badge variant={state === "stop" ? "bad" : state === "cur" ? "warn" : state === "done" ? "ok" : "neutral"}>{st}</Badge>
+          </li>
+        )
+      })}
+    </ol>
+  )
 }
 
 /**
@@ -83,6 +120,7 @@ export default function LiveApplicationDetailPage() {
   const [governmentId, setGovernmentId] = React.useState<string | null>(null)
   const [governmentIdError, setGovernmentIdError] = React.useState("")
   const [governmentIdBusy, setGovernmentIdBusy] = React.useState(false)
+  const [recordOpen, setRecordOpen] = React.useState(false)
 
   const load = React.useCallback(async () => {
     const res = await getApplication(params.id)
@@ -404,6 +442,7 @@ export default function LiveApplicationDetailPage() {
           ) : undefined
         }
       />
+      <StageTracker stage={data.stage} />
       <SlaLine hours={data.slaHoursLeft} />
       {canRecommend && (
         <Card>
@@ -530,7 +569,12 @@ export default function LiveApplicationDetailPage() {
         </Card>
       )}
       <Card>
-        <h2>Decision summary</h2>
+        <div style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
+          <h2>Decision summary</h2>
+          <Button size="sm" onClick={() => setRecordOpen(true)}>
+            Decision record
+          </Button>
+        </div>
         <p>
           Outcome: <Badge>{decision.outcome}</Badge>
           {decision.grade && <> · Grade {decision.grade}</>}
@@ -756,6 +800,46 @@ export default function LiveApplicationDetailPage() {
             Monthly repayment: <b>{formatPeso(approvePreview.monthlyPayment)}</b>. The borrower will see this offer once confirmed.
           </p>
         )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={recordOpen}
+        onOpenChange={setRecordOpen}
+        title={`Decision record · ${data.id}`}
+        description="Immutable. Every input, version and outcome is stored so the decision can be reproduced later."
+        okLabel="Close"
+        noCancel
+        onConfirm={() => undefined}
+      >
+        <div style={{ fontFamily: "monospace", fontSize: 12 }}>
+          {[
+            ["decision_id", `DR-${data.id.slice(0, 8)}-01`],
+            ["outcome", decision.outcome],
+            ["score", decision.score == null ? "not scored" : String(decision.score)],
+            ["grade", decision.grade ?? "—"],
+            ["bands", `decline below ${decision.bands.decline} · refer ${decision.bands.decline}–${decision.bands.approve - 1} · approve ${decision.bands.approve}+`],
+            ["probability_of_default", decision.pd == null ? "—" : `${decision.pd}%`],
+            ["rule_set", decision.ruleSetVersion],
+            ["model", decision.modelVersion],
+            ["inputs.product", decision.inputs.product],
+            ["inputs.amount", formatPeso(decision.inputs.amount)],
+            ["inputs.tenor", `${data.tenor} months`],
+            ["inputs.age", `${decision.inputs.age} yrs`],
+            ["inputs.declared_income", formatPeso(data.income)],
+            ["inputs.bureau", decision.inputs.bureau],
+            ["inputs.years_as_customer", String(decision.inputs.years)],
+            ["inputs.dti", `${Math.round(decision.inputs.dti * 100)}%`],
+            ["inputs.income_mismatch", `${Math.round(decision.inputs.mismatch * 100)}%`],
+            ["inputs.sanctions_clear", String(!decision.inputs.sanctions)],
+            ["inputs.no_default", String(!decision.inputs.defaulted)],
+            ["rules", decision.rules.map((r) => `${r.id}:${{ p: "pass", f: "fail", w: "warn" }[r.res]}`).join(", ") || "—"],
+            ["trigger", decision.trigger || "—"],
+            ["recorded_at", data.decidedAt ?? data.createdAt],
+          ].map(([k, v]) => (
+            <div key={k} style={{ borderTop: "1px solid var(--border-soft, #e5e5e5)", padding: "6px 0" }}>
+              <span style={{ color: "var(--muted-foreground, #666)" }}>{k}</span> = {v}
+            </div>
+          ))}
+        </div>
       </ConfirmDialog>
     </>
   )

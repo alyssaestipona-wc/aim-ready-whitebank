@@ -4205,15 +4205,22 @@ describe('ApplicationsService (integration)', () => {
     });
 
     it('reports real queue counts (mine, team, unassigned, pastSla, bankWideOpen)', async () => {
+      // Deltas, not absolute totals: `team`/`unassigned`/`bankWideOpen` are
+      // genuinely tenant-wide counts, so they must tolerate any unrelated
+      // row already in this shared tenant (including this suite's own
+      // documented, pre-existing cross-run DB pollution) the same way
+      // every other list-shape assertion in this file does by checking
+      // specific ids rather than array length.
+      const before = await service.queueCounts(user());
       await openApp({ productCode: 'PL', assigneeId: borrowerId }); // mine, also in the team pool
       await openApp({ productCode: 'SL' }); // unassigned, also in the team pool
       await openApp({ productCode: 'PL', stage: 'Disbursed' as const }); // not open, not team - shares PL, fine (Disbursed isn't constrained)
-      const counts = await service.queueCounts(user());
-      expect(counts.mine).toBe(1);
-      expect(counts.team).toBe(2);
-      expect(counts.unassigned).toBe(1);
-      expect(counts.bankWideOpen).toBe(2);
-      expect(counts.pastSla).toBe(0);
+      const after = await service.queueCounts(user());
+      expect(after.mine - before.mine).toBe(1);
+      expect(after.team - before.team).toBe(2);
+      expect(after.unassigned - before.unassigned).toBe(1);
+      expect(after.bankWideOpen - before.bankWideOpen).toBe(2);
+      expect(after.pastSla - before.pastSla).toBe(0);
     });
 
     it('picks an unassigned Review-stage application, recording the assignee and time', async () => {

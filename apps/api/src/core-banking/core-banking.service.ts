@@ -7,7 +7,7 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { QueryFailedError, Repository } from 'typeorm';
 
-import { disclosure, type Grade } from '@aim-ready/core';
+import { disclosure, type AdapterMode, type Grade } from '@aim-ready/core';
 
 import { GRADE_RATE } from '../applications/policy';
 import { TenantConfigService } from '../tenant-config/tenant-config.service';
@@ -68,6 +68,11 @@ export class CoreBankingService {
     private readonly loanAccounts: Repository<LoanAccountEntity>,
     private readonly tenantConfig: TenantConfigService,
   ) {}
+
+  /** This adapter's current mode - see `AdapterMode`. */
+  get mode(): AdapterMode {
+    return 'simulated';
+  }
 
   /**
    * Idempotent per application: a retried call for an application that

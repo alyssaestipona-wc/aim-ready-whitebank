@@ -170,6 +170,15 @@ export function disclosure(input: LoanTermsInput): Disclosure {
  * nothing is defaulted here.
  */
 
+/**
+ * Shared across every external-service adapter in this system (bureau/eKYC,
+ * bank-statement analysis, core banking) - IH-5's own "the same adapter
+ * interface... whether the mode is simulated, sandbox or live." No real
+ * sandbox or live provider exists yet for any adapter; every adapter in
+ * this codebase currently declares `"simulated"`.
+ */
+export type AdapterMode = "simulated" | "sandbox" | "live";
+
 export type BureauFile = "Full file" | "Thin file" | "No file";
 
 export type NewBorrowerProfile = {
@@ -195,6 +204,9 @@ export type NewBorrowerProfile = {
 export function simulateNewBorrowerProfile(): NewBorrowerProfile {
   return { bureau: "Thin file", stable: true, sanctions: false, defaulted: false };
 }
+
+/** This adapter's current mode - see `AdapterMode`. */
+export const BORROWER_PROFILE_MODE: AdapterMode = "simulated";
 
 export type DecisionInput = {
   product: string;
@@ -407,6 +419,9 @@ export function simulateDecision(x: DecisionInput, policy: DecisionPolicy): Deci
   });
 }
 
+/** This adapter's current mode - see `AdapterMode`. */
+export const DECISION_MODE: AdapterMode = "simulated";
+
 export type AiRecommendation = { decision: "approve"; amount: Centavos; tenor: number };
 
 /**
@@ -463,3 +478,6 @@ export function simulateBankStatementAnalysis(
     recommendedAmount,
   };
 }
+
+/** This adapter's current mode - see `AdapterMode`. */
+export const BANK_STATEMENT_ANALYSIS_MODE: AdapterMode = "simulated";

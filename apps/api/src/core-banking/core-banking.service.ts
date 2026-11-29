@@ -179,9 +179,10 @@ export class CoreBankingService {
    * BKG-1's pre-booking disbursement-account-verification checklist item.
    * Simulated, deterministic: confirms the adapter can currently resolve a
    * disbursement destination for this borrower - the same `SIM-<borrowerId>`
-   * value `createAccount()` already derives as `disbTo` - without creating
-   * an account. Fails exactly when the tenant's `coreBankingDown` simulated
-   * outage flag is on, the same condition `createAccount()` already checks,
+   * value `createAccount()` would derive for a `borrower_account`
+   * destination - without creating an account. Fails exactly when the
+   * tenant's `coreBankingDown` simulated outage flag is on, the same
+   * condition `createAccount()` already checks,
    * so an outage is discoverable at submission time instead of only at the
    * checker step (BKG-4). Never presented as confirming a real account - see
    * design.md of `real-disbursement-account-verification`.

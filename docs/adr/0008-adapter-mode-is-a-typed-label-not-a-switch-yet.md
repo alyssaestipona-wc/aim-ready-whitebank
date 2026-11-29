@@ -1,4 +1,4 @@
-# 7. Adapter mode is a typed label today, not a behavior switch - deciding what IH-5 actually required now
+# 8. Adapter mode is a typed label today, not a behavior switch - deciding what IH-5 actually required now
 
 ## Status
 Accepted.

@@ -1,5 +1,3 @@
-import { randomInt } from 'node:crypto';
-
 import {
   Injectable,
   Logger,
@@ -22,6 +20,7 @@ import type {
 import { BorrowerProfileEntity } from '../applications/borrower-profile.entity';
 import { UserEntity } from '../users/user.entity';
 import { TokenService } from './token.service';
+import { PendingLoginStore } from './pending-login.store';
 import type { LoginDto } from './dto/login.dto';
 import type { RegisterDto } from './dto/register.dto';
 import type { VerifyCodeDto } from './dto/verify-code.dto';
@@ -45,6 +44,7 @@ export class AuthService {
     private readonly users: Repository<UserEntity>,
     private readonly dataSource: DataSource,
     private readonly tokens: TokenService,
+    private readonly pendingLogins: PendingLoginStore,
   ) {}
 
   async login(dto: LoginDto): Promise<LoginResponse> {
@@ -96,16 +96,18 @@ export class AuthService {
       };
     }
 
-    // Staff and admin accounts need the six-digit code step before a session is issued.
-    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
-    const pendingToken = this.tokens.signPending({
+    // Staff and admin accounts need the six-digit code step before a session
+    // is issued. The code is generated and kept server-side only
+    // (PendingLoginStore) - the client, including this pendingToken, never
+    // carries anything the code could be recovered from.
+    const { pendingId, code } = this.pendingLogins.create({
       sub: user.id,
       tenantId: user.tenantId,
       appScope: user.appScope,
       role: user.role,
       email: user.email,
-      code,
     });
+    const pendingToken = this.tokens.signPending({ pendingId });
     // The code itself is never logged (it is a credential); only that one was
     // issued. No PII (email) in this line, per AGENTS.md's logging rule.
     this.logger.log(
@@ -122,22 +124,22 @@ export class AuthService {
   verifyCode(dto: VerifyCodeDto): VerifyCodeResponse {
     const pending = this.tokens.verifyPending(dto.pendingToken);
     if (!pending) return { ok: false, error: INVALID_CODE };
-    if (dto.code.trim() !== pending.code)
-      return { ok: false, error: INVALID_CODE };
+    const claims = this.pendingLogins.consume(pending.pendingId, dto.code);
+    if (!claims) return { ok: false, error: INVALID_CODE };
 
     const token = this.tokens.signSession({
-      sub: pending.sub,
-      tenantId: pending.tenantId,
-      appScope: pending.appScope,
-      role: pending.role,
-      email: pending.email,
+      sub: claims.sub,
+      tenantId: claims.tenantId,
+      appScope: claims.appScope,
+      role: claims.role,
+      email: claims.email,
     });
     return {
       ok: true,
       kind: 'session',
       token,
-      role: pending.role,
-      email: pending.email,
+      role: claims.role,
+      email: claims.email,
     };
   }
 

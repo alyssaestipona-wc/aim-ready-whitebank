@@ -2,6 +2,7 @@ import 'reflect-metadata';
 import * as bcrypt from 'bcryptjs';
 
 import type { AppScope, Role } from '@aim-ready/contracts';
+import { simulateGovernmentIdNumber } from '@aim-ready/core';
 
 import { AppDataSource } from './data-source';
 import { UserEntity } from '../users/user.entity';
@@ -152,6 +153,19 @@ export async function seed(dataSource = AppDataSource): Promise<void> {
           stable: profile.stable,
           sanctions: false,
           defaulted: false,
+          // Bureau-detail/relationship fields aren't part of this seed
+          // fixture's own per-borrower shape (it predates them) - a fixed,
+          // plausible default, same as a brand-new registrant's, is an
+          // honest stand-in rather than leaving these NOT NULL columns
+          // unset (which would fail the insert outright).
+          bureauScore: 650,
+          tradeLines: 1,
+          utilisationPct: 0,
+          delinquencies: 0,
+          depositBalance: 5_000_000,
+          monthlyInflows: 3_000_000,
+          existingLoans: 0,
+          governmentIdNumber: simulateGovernmentIdNumber(user.id),
         }),
       );
     }

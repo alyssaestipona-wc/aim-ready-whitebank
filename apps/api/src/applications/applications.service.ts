@@ -1161,7 +1161,7 @@ export class ApplicationsService {
       );
       throw new ServiceUnavailableException('application_service_unavailable');
     }
-    if (!application || application.tenantId !== user.tenantId) {
+    if (!application || application.tenantId !== user.tenantId || !profile) {
       try {
         await this.auditLog.record({
           tenantId: user.tenantId,
@@ -1190,7 +1190,7 @@ export class ApplicationsService {
     } catch (err) {
       this.logger.error('Audit log write failed', err as Error);
     }
-    return formatGovernmentId(profile?.governmentIdNumber ?? '');
+    return formatGovernmentId(profile.governmentIdNumber);
   }
 
   /**

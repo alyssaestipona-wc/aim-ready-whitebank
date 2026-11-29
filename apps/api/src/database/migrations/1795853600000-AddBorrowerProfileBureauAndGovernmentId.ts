@@ -27,17 +27,23 @@ export class AddBorrowerProfileBureauAndGovernmentId1795853600000 implements Mig
         ADD "existing_loans" integer,
         ADD "government_id_number" character varying
     `);
-    // Backfill: same fixed defaults simulateNewBorrowerProfile() generates
-    // for a thin-file new registrant - consistency over inventing a
-    // different historical default.
+    // Backfill: bureau_score/trade_lines/utilisation_pct/delinquencies/
+    // existing_loans reuse the same fixed defaults simulateNewBorrowerProfile()
+    // generates for a thin-file new registrant - consistency over inventing
+    // a different historical default. deposit_balance/monthly_inflows are
+    // backfilled to 0, per design.md's Migration Plan: an honest placeholder
+    // for pre-existing rows (we have no real historical figure for them),
+    // not a positive, fabricated claim that every pre-existing borrower
+    // happens to have the same deposit/inflow figures a brand-new
+    // registrant gets.
     await queryRunner.query(`
       UPDATE "borrower_profiles" SET
         "bureau_score" = 650,
         "trade_lines" = 1,
         "utilisation_pct" = 0,
         "delinquencies" = 0,
-        "deposit_balance" = 5000000,
-        "monthly_inflows" = 3000000,
+        "deposit_balance" = 0,
+        "monthly_inflows" = 0,
         "existing_loans" = 0
       WHERE "bureau_score" IS NULL
     `);

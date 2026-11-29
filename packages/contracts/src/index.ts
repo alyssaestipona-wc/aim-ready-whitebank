@@ -373,7 +373,7 @@ export type BankStatementAnalysis = z.infer<typeof bankStatementAnalysisSchema>
 export const borrowerProfileSchema = z.object({
   bureauScore: z.number().int(),
   tradeLines: z.number().int(),
-  utilisationPct: z.number().int(),
+  utilisationPct: z.number().int().min(0).max(100),
   delinquencies: z.number().int(),
   depositBalance: z.number().int(),
   monthlyInflows: z.number().int(),

@@ -442,6 +442,26 @@ function isDraftExpired(updatedAt: Date): boolean {
   return ageMs > DRAFT_EXPIRY_DAYS * 24 * 60 * 60 * 1000;
 }
 
+const KYC_VALIDITY_MONTHS = 12;
+
+/**
+ * BKG-1's pre-booking KYC-validity checklist condition: a borrower's
+ * registration (the one real moment eKYC conceptually happens today - no
+ * real re-verification flow exists) must be within the last 12 months.
+ * `setMonth` avoids a fixed days-per-month approximation, but can still
+ * roll a day-31 (or Feb-29) registration into the following month on the
+ * rare "now" it lands on a shorter month - widening the valid window by
+ * up to a day in that case, never narrowing it. Accepted as negligible
+ * given this is already a documented approximation (registration time
+ * standing in for a real KYC-verification event), not a precision
+ * guarantee.
+ */
+function isKycValid(registeredAt: Date): boolean {
+  const cutoff = new Date();
+  cutoff.setMonth(cutoff.getMonth() - KYC_VALIDITY_MONTHS);
+  return registeredAt.getTime() >= cutoff.getTime();
+}
+
 function toDraftFields(row: ApplicationDraftEntity): ApplicationDraftFields {
   return {
     amount: row.amount,
@@ -2546,6 +2566,26 @@ export class ApplicationsService {
     }
     if (application.stage !== 'Booking') {
       return { ok: false, error: 'Application is not ready for booking.' };
+    }
+
+    let borrower: UserEntity | null;
+    try {
+      borrower = await this.users.findOne({
+        where: { id: application.borrowerId },
+      });
+    } catch (err) {
+      this.logger.error(
+        'Booking submission failed: store unreachable',
+        err as Error,
+      );
+      throw new ServiceUnavailableException('application_service_unavailable');
+    }
+    if (!borrower || !isKycValid(borrower.createdAt)) {
+      return {
+        ok: false,
+        error:
+          "Borrower's registration is more than 12 months old; KYC must be revalidated before booking.",
+      };
     }
 
     const booking: BookingState = {

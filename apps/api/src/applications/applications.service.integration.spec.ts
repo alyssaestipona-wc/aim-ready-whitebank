@@ -2450,6 +2450,36 @@ describe('ApplicationsService (integration)', () => {
       });
       expect(entry?.detail).not.toHaveProperty('borrowerEmail');
     });
+
+    it('submits a Booking-stage application whose borrower registered within the last 12 months', async () => {
+      const appId = await inBooking();
+      await users.query('UPDATE users SET created_at = $1 WHERE id = $2', [
+        new Date(Date.now() - 11 * 30 * 24 * 60 * 60 * 1000),
+        borrowerId,
+      ]);
+      const res = await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-kyc-ok',
+      });
+      expect(res).toEqual({ ok: true, stage: 'Pending checker' });
+    });
+
+    it("refuses when the borrower's registration is more than 12 months old", async () => {
+      const appId = await inBooking();
+      await users.query('UPDATE users SET created_at = $1 WHERE id = $2', [
+        new Date(Date.now() - 13 * 30 * 24 * 60 * 60 * 1000),
+        borrowerId,
+      ]);
+      const res = await service.submitBooking(ops(), appId, {
+        idempotencyKey: 'bk-kyc-stale',
+      });
+      expect(res).toEqual({
+        ok: false,
+        error:
+          "Borrower's registration is more than 12 months old; KYC must be revalidated before booking.",
+      });
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Booking');
+    });
   });
 
   describe('checkBooking', () => {

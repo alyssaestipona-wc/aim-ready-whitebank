@@ -12,6 +12,8 @@ export type ApplicationStage =
   | 'Info requested'
   | 'Approval'
   | 'Offer'
+  | 'Documentation'
+  | 'Booking'
   | 'Declined'
   | 'Disbursed'
   | 'Withdrawn';
@@ -36,12 +38,20 @@ export type Recommendation = {
  * One uploaded document against a checklist item. An item with no entry
  * here is `Missing` - computed on read, never stored, same as the rest of
  * the checklist. See `requiredDocumentItems()` in `policy.ts` and
- * `ApplicationsService.documentChecklist()`.
+ * `ApplicationsService.checklistFor()`.
+ *
+ * `'Sent for signature'`/`'Signed'`/`'Acknowledged'` are the closing-document
+ * states `acceptOffer()`/`signClosingDocuments()` write (see
+ * `requiredClosingDocumentItems()` in `policy.ts`) - these items have no
+ * real uploaded file (they are bank-generated, not borrower-uploaded), so
+ * `fileName`/`sizeBytes`/`mimeType` are placeholders, not real rendered
+ * documents (see design.md's non-goals: no real PDF generation/templating).
  */
 export type DocumentItem = {
   itemId: string;
   label: string;
-  status: 'Received' | 'Verified';
+  status:
+    'Received' | 'Verified' | 'Sent for signature' | 'Signed' | 'Acknowledged';
   fileName: string;
   sizeBytes: number;
   mimeType: string;
@@ -82,11 +92,14 @@ export class ApplicationEntity {
 
   /**
    * Starts from the decision outcome (approve/refer -> Review or Offer,
-   * decline -> Declined) and is updated later only by the owning borrower's
-   * own `PATCH /applications/:id/close`, when the client's simulated bank
-   * progression reaches a terminal stage - the only part of that
-   * progression this change needs the server to know about, so the
-   * duplicate-open-application check stays correct once a loan finishes.
+   * decline -> Declined). Besides the simulated client's own
+   * `PATCH /applications/:id/close` (its simulated bank progression
+   * reaching a terminal stage), this is now also advanced for real by the
+   * owning borrower via `acceptOffer()` (Offer -> Documentation) and
+   * `signClosingDocuments()` (Documentation -> Booking, once every closing
+   * document is signed) - see design.md of `document-signing`. `Booking` is
+   * terminal for this slice; Epic 7's actual booking/disbursement logic is
+   * out of scope.
    */
   @Column({ type: 'varchar' })
   stage!: ApplicationStage;

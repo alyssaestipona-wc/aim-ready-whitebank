@@ -203,3 +203,83 @@ describe("loan terms (real disclosure)", () => {
     expect(screen.queryByText("₱90,000")).not.toBeInTheDocument()
   })
 })
+
+describe("accept offer (real, DOC-4)", () => {
+  beforeEach(() => resetAll())
+
+  it("accepts the offer once acknowledged, then refreshes the list", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Offer" }])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Accept offer" })).toBeInTheDocument())
+    expect(screen.getByRole("button", { name: "Accept offer" })).toBeDisabled()
+
+    await userEvent.click(screen.getByLabelText(/I.ve read and understood the disclosure statement/))
+    expect(screen.getByRole("button", { name: "Accept offer" })).toBeEnabled()
+
+    mockFetchOnce(200, { ok: true, checklist: [] })
+    mockFetchOnce(200, [{ ...ITEM, stage: "Documentation" }])
+    await userEvent.click(screen.getByRole("button", { name: "Accept offer" }))
+
+    await waitFor(() => expect(screen.getByText("Sign your closing documents")).toBeInTheDocument())
+    const [url, init] = vi.mocked(fetch).mock.calls.at(-2) as [string, RequestInit]
+    expect(url).toContain("/applications/app-1/accept-offer")
+    expect(JSON.parse(init.body as string)).toEqual({ acknowledged: true })
+  })
+
+  it("shows the server's refusal without changing stage", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Offer" }])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Accept offer" })).toBeInTheDocument())
+
+    await userEvent.click(screen.getByLabelText(/I.ve read and understood the disclosure statement/))
+    mockFetchOnce(200, { ok: false, error: "No offer right now." })
+    await userEvent.click(screen.getByRole("button", { name: "Accept offer" }))
+
+    await waitFor(() => expect(screen.getByText("No offer right now.")).toBeInTheDocument())
+    expect(screen.getByText("You're approved")).toBeInTheDocument()
+  })
+})
+
+describe("sign documents (real, SIMULATED e-signature, DOC-4)", () => {
+  beforeEach(() => resetAll())
+
+  it("signs with a typed name and agreement, then refreshes the list", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Documentation" }])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign documents" })).toBeInTheDocument())
+
+    await userEvent.type(screen.getByLabelText("Type your full name to sign"), "Juan Dela Cruz")
+    await userEvent.click(screen.getByLabelText(/I agree to sign these documents electronically/))
+
+    mockFetchOnce(200, { ok: true, stage: "Booking", checklist: [] })
+    mockFetchOnce(200, [{ ...ITEM, stage: "Booking" }])
+    await userEvent.click(screen.getByRole("button", { name: "Sign documents" }))
+
+    await waitFor(() => expect(screen.getByText("Setting up your loan")).toBeInTheDocument())
+    const [url, init] = vi.mocked(fetch).mock.calls.at(-2) as [string, RequestInit]
+    expect(url).toContain("/applications/app-1/sign-documents")
+    expect(JSON.parse(init.body as string)).toEqual({ typedName: "Juan Dela Cruz", agree: true })
+  })
+
+  it("shows the server's name-mismatch refusal", async () => {
+    signIn()
+    mockFetchOnce(200, [{ ...ITEM, stage: "Documentation" }])
+    renderPage(<MyApplicationsPage />, "/my-applications")
+    await waitFor(() => expect(screen.getByRole("button", { name: "Sign documents" })).toBeInTheDocument())
+
+    await userEvent.type(screen.getByLabelText("Type your full name to sign"), "Someone Else")
+    await userEvent.click(screen.getByLabelText(/I agree to sign these documents electronically/))
+    mockFetchOnce(200, {
+      ok: false,
+      error: "Type your name exactly as it appears on your account: Juan Dela Cruz.",
+    })
+    await userEvent.click(screen.getByRole("button", { name: "Sign documents" }))
+
+    await waitFor(() =>
+      expect(screen.getByText("Type your name exactly as it appears on your account: Juan Dela Cruz.")).toBeInTheDocument(),
+    )
+  })
+})

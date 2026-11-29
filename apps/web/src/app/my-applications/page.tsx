@@ -2,13 +2,13 @@
 
 import * as React from "react"
 import { formatPeso } from "@aim-ready/core"
-import { Button, EmptyState } from "@aim-ready/ui"
+import { Button, Checkbox, EmptyState, Input, Label, useToast } from "@aim-ready/ui"
 import type { BorrowerApplicationListItem, BorrowerDisclosureResponse } from "@aim-ready/contracts"
 
-import { BwCard, PageSkeleton, PageTitle } from "@/components/portal"
+import { BwCard, CheckRow, ErrorNote, PageSkeleton, PageTitle } from "@/components/portal"
 import { StatusPillFor } from "@/components/status-view"
 import { decodeSessionToken } from "@/lib/decode-session-token"
-import { getDisclosure, getSessionToken, listMyApplications } from "@/lib/applications"
+import { acceptOffer, getDisclosure, getSessionToken, listMyApplications, signDocuments } from "@/lib/applications"
 import { plainStatusForStage } from "@/lib/plain-status"
 
 const REFETCH_MS = 30_000
@@ -71,6 +71,97 @@ function LoanTerms({ applicationId }: { applicationId: string }) {
           )}
         </div>
       )}
+    </div>
+  )
+}
+
+/**
+ * Accept-offer action for an `Offer`-stage application - ported from the
+ * simulated console's own `/offer` page (`actions.acceptOffer(ack)`), same
+ * refusal message, adapted to the real list card's smaller footprint (no
+ * separate route; the disclosure itself is already shown via `LoanTerms`
+ * above this action).
+ */
+function AcceptOfferAction({ applicationId, onDone }: { applicationId: string; onDone: () => void }) {
+  const toast = useToast()
+  const [ack, setAck] = React.useState(false)
+  const [error, setError] = React.useState("")
+  const [busy, setBusy] = React.useState(false)
+
+  async function submit() {
+    setBusy(true)
+    const res = await acceptOffer(applicationId, ack)
+    setBusy(false)
+    if (!res.ok) return setError(res.error)
+    if (!res.data.ok) return setError(res.data.error)
+    setError("")
+    toast("Offer accepted. We'll send your documents to sign.")
+    onDone()
+  }
+
+  return (
+    <div className="mt-2.5">
+      <CheckRow id={`bw-ack-${applicationId}`} control={<Checkbox id={`bw-ack-${applicationId}`} checked={ack} onCheckedChange={(c) => setAck(c === true)} />}>
+        I’ve read and understood the disclosure statement.
+      </CheckRow>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <Button variant="primary" wide className="mt-2" disabled={!ack || busy} onClick={() => void submit()}>
+        Accept offer
+      </Button>
+    </div>
+  )
+}
+
+/**
+ * Document-signing action for a `Documentation`-stage application - ported
+ * from the simulated console's own `/sign` page (`actions.signDocuments`),
+ * same validation messages. SIMULATED e-signature: typed name plus an
+ * agreement checkbox, no real signature image or crypto (see design.md's
+ * non-goals). Signs every currently pending closing document at once.
+ */
+function SignDocumentsAction({ applicationId, onDone }: { applicationId: string; onDone: () => void }) {
+  const toast = useToast()
+  const [name, setName] = React.useState("")
+  const [agree, setAgree] = React.useState(false)
+  const [error, setError] = React.useState("")
+  const [busy, setBusy] = React.useState(false)
+
+  async function submit() {
+    setBusy(true)
+    const res = await signDocuments(applicationId, name, agree)
+    setBusy(false)
+    if (!res.ok) return setError(res.error)
+    if (!res.data.ok) return setError(res.data.error)
+    setError("")
+    toast("Signed. We're setting up your loan.")
+    onDone()
+  }
+
+  return (
+    <div className="mt-2.5">
+      <Label htmlFor={`sg-name-${applicationId}`}>Type your full name to sign</Label>
+      <Input
+        id={`sg-name-${applicationId}`}
+        autoComplete="name"
+        className="mt-1"
+        value={name}
+        onChange={(e) => {
+          setName(e.target.value)
+          if (error) setError("")
+        }}
+      />
+      <div className="mt-2">
+        <CheckRow
+          id={`sg-agree-${applicationId}`}
+          control={<Checkbox id={`sg-agree-${applicationId}`} checked={agree} onCheckedChange={(c) => setAgree(c === true)} />}
+        >
+          I agree to sign these documents electronically.
+        </CheckRow>
+      </div>
+      {error && <ErrorNote>{error}</ErrorNote>}
+      <Button variant="primary" wide className="mt-2" disabled={busy} onClick={() => void submit()}>
+        Sign documents
+      </Button>
     </div>
   )
 }
@@ -154,7 +245,13 @@ export default function MyApplicationsPage() {
               </div>
               <h3 className="text-base tracking-[-0.02em]">{st.h}</h3>
               <p className="mt-1.5 mb-0 text-sm text-muted-foreground">{st.p}</p>
-              {a.stage === "Offer" && <LoanTerms applicationId={a.id} />}
+              {a.stage === "Offer" && (
+                <>
+                  <LoanTerms applicationId={a.id} />
+                  <AcceptOfferAction applicationId={a.id} onDone={load} />
+                </>
+              )}
+              {a.stage === "Documentation" && <SignDocumentsAction applicationId={a.id} onDone={load} />}
             </BwCard>
           )
         })

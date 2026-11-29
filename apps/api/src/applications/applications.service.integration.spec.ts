@@ -282,6 +282,34 @@ describe('ApplicationsService (integration)', () => {
     expect(second.ok).toBe(true);
   });
 
+  it('still blocks a second open application while the first is mid-closing (Documentation/Booking)', async () => {
+    // DOC-4: `Documentation`/`Booking` were added to `OPEN_STAGES` precisely
+    // so this stays blocked - a borrower shouldn't be able to start a
+    // second application for the same product while an earlier one hasn't
+    // reached a terminal stage yet.
+    const first = await service.create(user(), validDto());
+    if (!first.ok) throw new Error('expected success');
+    await applications.update(
+      { id: first.applicationId },
+      { stage: 'Documentation' },
+    );
+    const second = await service.create(user(), validDto());
+    expect(second).toEqual({
+      ok: false,
+      error: `You already have an open personal loan application (${first.applicationId}).`,
+    });
+
+    await applications.update(
+      { id: first.applicationId },
+      { stage: 'Booking' },
+    );
+    const third = await service.create(user(), validDto());
+    expect(third).toEqual({
+      ok: false,
+      error: `You already have an open personal loan application (${first.applicationId}).`,
+    });
+  });
+
   it('enforces the duplicate-open-application rule at the database level too (race-safety)', async () => {
     // Bypasses the service's own pre-check to prove the partial unique index
     // itself blocks a second open row for the same tenant/borrower/product -
@@ -1873,6 +1901,387 @@ describe('ApplicationsService (integration)', () => {
         brokenService.disclosureForBorrower(
           user(),
           '11111111-1111-1111-1111-111111111111',
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('acceptOffer', () => {
+    it('accepts the offer, generating the closing-document checklist and advancing to Documentation', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      expect(result.decision.outcome).toBe('approve');
+
+      const res = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error('expected success');
+      expect(res.checklist).toEqual([
+        { itemId: 'gov-id', label: 'Government ID', status: 'Missing' },
+        { itemId: 'income-proof', label: 'Payslip', status: 'Missing' },
+        {
+          itemId: 'disclosure-statement',
+          label: 'Disclosure statement',
+          status: 'Acknowledged',
+        },
+        {
+          itemId: 'loan-agreement',
+          label: 'Loan agreement',
+          status: 'Sent for signature',
+        },
+        {
+          itemId: 'promissory-note',
+          label: 'Promissory note',
+          status: 'Sent for signature',
+        },
+      ]);
+
+      const stored = await applications.findOne({
+        where: { id: result.applicationId },
+      });
+      expect(stored?.stage).toBe('Documentation');
+      expect(stored?.stageEnteredAt).toBeInstanceOf(Date);
+    });
+
+    it('refuses when the disclosure statement is not acknowledged, leaving the stage unchanged', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const res = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: false,
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'Acknowledge the disclosure statement first.',
+      });
+      const stored = await applications.findOne({
+        where: { id: result.applicationId },
+      });
+      expect(stored?.stage).toBe('Offer');
+    });
+
+    it('refuses an application not currently in Offer', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await applications.update(
+        { id: result.applicationId },
+        { stage: 'Approval' },
+      );
+      const res = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      expect(res).toEqual({ ok: false, error: 'No offer right now.' });
+    });
+
+    it("refuses another tenant's application the same way as a missing one", async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await expect(
+        service.acceptOffer(
+          { sub: borrowerId, tenantId: 'another-tenant' },
+          result.applicationId,
+          { acknowledged: true },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("refuses another borrower's application, same tenant, the same way as a missing one", async () => {
+      const other = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'accept-offer-test-other@email.com',
+          passwordHash: 'unused-in-this-test',
+          appScope: 'borrower',
+          role: 'borrower',
+          name: 'Other Borrower',
+        }),
+      );
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await expect(
+        service.acceptOffer(
+          { sub: other.id, tenantId: TENANT_ID },
+          result.applicationId,
+          {
+            acknowledged: true,
+          },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await users.query('DELETE FROM users WHERE id = $1', [other.id]);
+    });
+
+    it('rejects a write based on a stale stage/documents read (concurrency guard)', async () => {
+      // Same reproduction shape as `uploadDocument()`'s own concurrency-guard
+      // test: a writer holding a snapshot read from BEFORE another write
+      // committed, attempting to write after it, using the exact guarded-
+      // update shape `writeDocumentsAndStage()` itself uses. Proves `Offer`
+      // being an `OPEN_STAGES` member (still open to intake uploads) can't
+      // let an officer's concurrent intake-document write silently clobber
+      // (or be clobbered by) this one.
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const appId = result.applicationId;
+
+      const staleSnapshot =
+        (await applications.findOne({ where: { id: appId } }))?.documents ??
+        null;
+
+      const firstAccept = await service.acceptOffer(user(), appId, {
+        acknowledged: true,
+      });
+      expect(firstAccept.ok).toBe(true);
+
+      const staleWriteQb = applications
+        .createQueryBuilder()
+        .update(ApplicationEntity)
+        .set({
+          documents: [
+            {
+              itemId: 'gov-id',
+              label: 'Government ID',
+              status: 'Received',
+              fileName: 'id.pdf',
+              sizeBytes: 1_000_000,
+              mimeType: 'application/pdf',
+              uploadedAt: new Date().toISOString(),
+              verifiedAt: null,
+            },
+          ],
+          stage: 'Documentation',
+          stageEnteredAt: new Date(),
+        })
+        .where('id = :id AND stage = :fromStage', {
+          id: appId,
+          fromStage: 'Offer',
+        });
+      if (staleSnapshot === null) {
+        staleWriteQb.andWhere('documents IS NULL');
+      } else {
+        staleWriteQb.andWhere('documents = CAST(:prev AS jsonb)', {
+          prev: JSON.stringify(staleSnapshot),
+        });
+      }
+      const staleResult = await staleWriteQb.execute();
+      expect(staleResult.affected).toBe(0);
+
+      // The first accept's write is intact - never silently overwritten.
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(
+        stored?.documents?.find((d) => d.itemId === 'loan-agreement')?.status,
+      ).toBe('Sent for signature');
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        users,
+        dataSource,
+        tenantConfig,
+        auditLog,
+      );
+      await expect(
+        brokenService.acceptOffer(
+          user(),
+          '11111111-1111-1111-1111-111111111111',
+          { acknowledged: true },
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
+    });
+  });
+
+  describe('signClosingDocuments', () => {
+    const inDocumentation = async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const accepted = await service.acceptOffer(user(), result.applicationId, {
+        acknowledged: true,
+      });
+      if (!accepted.ok) throw new Error('expected success');
+      return result.applicationId;
+    };
+
+    it('signs every pending closing document at once and advances to Booking', async () => {
+      const appId = await inDocumentation();
+      const res = await service.signClosingDocuments(user(), appId, {
+        typedName: 'test borrower',
+        agree: true,
+      });
+      expect(res.ok).toBe(true);
+      if (!res.ok) throw new Error('expected success');
+      expect(res.stage).toBe('Booking');
+      expect(res.checklist).toEqual(
+        expect.arrayContaining([
+          {
+            itemId: 'disclosure-statement',
+            label: 'Disclosure statement',
+            status: 'Acknowledged',
+          },
+          {
+            itemId: 'loan-agreement',
+            label: 'Loan agreement',
+            status: 'Signed',
+          },
+          {
+            itemId: 'promissory-note',
+            label: 'Promissory note',
+            status: 'Signed',
+          },
+        ]),
+      );
+
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Booking');
+    });
+
+    it('is tolerant of case and surrounding whitespace in the typed name', async () => {
+      const appId = await inDocumentation();
+      const res = await service.signClosingDocuments(user(), appId, {
+        typedName: '  TEST BORROWER  ',
+        agree: true,
+      });
+      expect(res.ok).toBe(true);
+    });
+
+    it('refuses a typed name that does not match the borrower, naming the real one', async () => {
+      const appId = await inDocumentation();
+      const res = await service.signClosingDocuments(user(), appId, {
+        typedName: 'Someone Else',
+        agree: true,
+      });
+      expect(res).toEqual({
+        ok: false,
+        error:
+          'Type your name exactly as it appears on your account: Test Borrower.',
+      });
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(stored?.stage).toBe('Documentation');
+    });
+
+    it('refuses when the agreement checkbox is not ticked', async () => {
+      const appId = await inDocumentation();
+      const res = await service.signClosingDocuments(user(), appId, {
+        typedName: 'Test Borrower',
+        agree: false,
+      });
+      expect(res).toEqual({
+        ok: false,
+        error: 'Tick the box to agree to sign electronically.',
+      });
+    });
+
+    it('refuses when there is nothing pending to sign', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const res = await service.signClosingDocuments(
+        user(),
+        result.applicationId,
+        {
+          typedName: 'Test Borrower',
+          agree: true,
+        },
+      );
+      expect(res).toEqual({ ok: false, error: 'Nothing to sign.' });
+    });
+
+    it("refuses another tenant's application the same way as a missing one", async () => {
+      const appId = await inDocumentation();
+      await expect(
+        service.signClosingDocuments(
+          { sub: borrowerId, tenantId: 'another-tenant' },
+          appId,
+          { typedName: 'Test Borrower', agree: true },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it("refuses another borrower's application, same tenant, the same way as a missing one", async () => {
+      const other = await users.save(
+        users.create({
+          tenantId: TENANT_ID,
+          email: 'sign-documents-test-other@email.com',
+          passwordHash: 'unused-in-this-test',
+          appScope: 'borrower',
+          role: 'borrower',
+          name: 'Other Borrower',
+        }),
+      );
+      const appId = await inDocumentation();
+      await expect(
+        service.signClosingDocuments(
+          { sub: other.id, tenantId: TENANT_ID },
+          appId,
+          {
+            typedName: 'Test Borrower',
+            agree: true,
+          },
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      await users.query('DELETE FROM users WHERE id = $1', [other.id]);
+    });
+
+    it('rejects a write based on a stale stage/documents read (concurrency guard)', async () => {
+      const appId = await inDocumentation();
+      const staleSnapshot =
+        (await applications.findOne({ where: { id: appId } }))?.documents ??
+        null;
+
+      const firstSign = await service.signClosingDocuments(user(), appId, {
+        typedName: 'Test Borrower',
+        agree: true,
+      });
+      expect(firstSign.ok).toBe(true);
+
+      const staleWriteQb = applications
+        .createQueryBuilder()
+        .update(ApplicationEntity)
+        .set({
+          documents: staleSnapshot ?? [],
+          stage: 'Booking',
+          stageEnteredAt: new Date(),
+        })
+        .where('id = :id AND stage = :fromStage', {
+          id: appId,
+          fromStage: 'Documentation',
+        });
+      if (staleSnapshot === null) {
+        staleWriteQb.andWhere('documents IS NULL');
+      } else {
+        staleWriteQb.andWhere('documents = CAST(:prev AS jsonb)', {
+          prev: JSON.stringify(staleSnapshot),
+        });
+      }
+      const staleResult = await staleWriteQb.execute();
+      expect(staleResult.affected).toBe(0);
+
+      const stored = await applications.findOne({ where: { id: appId } });
+      expect(
+        stored?.documents?.find((d) => d.itemId === 'loan-agreement')?.status,
+      ).toBe('Signed');
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        users,
+        dataSource,
+        tenantConfig,
+        auditLog,
+      );
+      await expect(
+        brokenService.signClosingDocuments(
+          user(),
+          '11111111-1111-1111-1111-111111111111',
+          { typedName: 'Test Borrower', agree: true },
         ),
       ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });

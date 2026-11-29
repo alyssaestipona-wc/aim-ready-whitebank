@@ -46,7 +46,21 @@ export function plainStatusForStage(stage: string, declineReasonCode: string | n
       return {
         pill: ["Approved", "ok"],
         h: "You're approved",
-        p: "Contact your loan officer to review your offer and next steps.",
+        p: "Review your offer below and accept it to continue.",
+        cta: null,
+      }
+    case "Documentation":
+      return {
+        pill: ["Action needed", "warn"],
+        h: "Sign your closing documents",
+        p: "Your loan agreement and promissory note are ready to sign below.",
+        cta: null,
+      }
+    case "Booking":
+      return {
+        pill: ["In progress", "ok"],
+        h: "Setting up your loan",
+        p: "Your documents are signed. We're setting up your account now.",
         cta: null,
       }
     case "Disbursed":

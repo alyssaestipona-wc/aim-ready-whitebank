@@ -17,6 +17,7 @@ import type { RequestWithSession } from '../auth/guards/session-role.guard';
 import { Roles } from '../auth/decorators/roles.decorator';
 import {
   ApplicationsService,
+  type AcceptOfferResult,
   type AnalyzeBankStatementResult,
   type ApprovalsSummary,
   type ApprovePreviewResult,
@@ -28,6 +29,7 @@ import {
   type ResolveInfoResult,
   type ReturnToOfficerResult,
   type SegregationOfDutiesView,
+  type SignClosingDocumentsResult,
   type StaffApplicationDetail,
   type StaffApplicationListItem,
   type UploadDocumentResult,
@@ -42,6 +44,8 @@ import { RequestInfoDto } from './dto/request-info.dto';
 import { RecommendApplicationDto } from './dto/recommend-application.dto';
 import { UploadDocumentDto } from './dto/upload-document.dto';
 import { AnalyzeBankStatementDto } from './dto/analyze-bank-statement.dto';
+import { AcceptOfferDto } from './dto/accept-offer.dto';
+import { SignDocumentsDto } from './dto/sign-documents.dto';
 
 const STAFF_ROLES = [
   'branch',
@@ -327,6 +331,36 @@ export class ApplicationsController {
     return this.applications.disclosureForBorrower(
       { sub: user.sub, tenantId: user.tenantId },
       id,
+    );
+  }
+
+  @Patch(':id/accept-offer')
+  @HttpCode(200)
+  acceptOffer(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+    @Body() dto: AcceptOfferDto,
+  ): Promise<AcceptOfferResult> {
+    const user = req.user!;
+    return this.applications.acceptOffer(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
+      dto,
+    );
+  }
+
+  @Patch(':id/sign-documents')
+  @HttpCode(200)
+  signDocuments(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+    @Body() dto: SignDocumentsDto,
+  ): Promise<SignClosingDocumentsResult> {
+    const user = req.user!;
+    return this.applications.signClosingDocuments(
+      { sub: user.sub, tenantId: user.tenantId },
+      id,
+      dto,
     );
   }
 }

@@ -555,6 +555,26 @@ describe("document checklist", () => {
     expect(screen.getByText("Verified")).toBeInTheDocument()
   })
 
+  it("renders the DOC-4 closing-document statuses, with no Verify button for them", async () => {
+    setup("officer", "/live-applications/app-1", "", { id: "app-1" })
+    mockFetchOnce(200, {
+      ...DETAIL,
+      documents: [
+        { itemId: "gov-id", label: "Government ID", status: "Missing" },
+        { itemId: "income-proof", label: "Payslip", status: "Missing" },
+        { itemId: "disclosure-statement", label: "Disclosure statement", status: "Acknowledged" },
+        { itemId: "loan-agreement", label: "Loan agreement", status: "Sent for signature" },
+        { itemId: "promissory-note", label: "Promissory note", status: "Signed" },
+      ],
+    })
+    renderWithToasts(<LiveApplicationDetailPage />)
+    await waitFor(() => expect(screen.getByText("Disclosure statement")).toBeInTheDocument())
+    expect(screen.getByText("Acknowledged")).toBeInTheDocument()
+    expect(screen.getByText("Sent for signature")).toBeInTheDocument()
+    expect(screen.getByText("Signed")).toBeInTheDocument()
+    expect(screen.queryByRole("button", { name: "Verify" })).not.toBeInTheDocument()
+  })
+
   it("officer uploads a document for a Missing item and it becomes Received", async () => {
     setup("officer", "/live-applications/app-1", "", { id: "app-1" })
     mockFetchOnce(200, DETAIL)

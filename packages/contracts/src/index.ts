@@ -245,11 +245,16 @@ export const activityEventSchema = z.object({
 })
 export type ActivityEvent = z.infer<typeof activityEventSchema>
 
-/** `decision` is `z.unknown()` for the same ADR-0002 reason as `createApplicationSuccessSchema`. */
+/**
+ * `decision` is `z.unknown()` for the same ADR-0002 reason as
+ * `createApplicationSuccessSchema`. `'Sent for signature'`/`'Signed'`/
+ * `'Acknowledged'` are the closing-document states (DOC-4) `acceptOffer()`/
+ * `signClosingDocuments()` write - see design.md of `document-signing`.
+ */
 export const documentChecklistItemSchema = z.object({
   itemId: z.string().min(1),
   label: z.string().min(1),
-  status: z.enum(['Missing', 'Received', 'Verified']),
+  status: z.enum(['Missing', 'Received', 'Verified', 'Sent for signature', 'Signed', 'Acknowledged']),
 })
 export type DocumentChecklistItem = z.infer<typeof documentChecklistItemSchema>
 
@@ -423,6 +428,31 @@ export const verifyDocumentResponseSchema = z.union([
   z.object({ ok: z.literal(false), error: z.string().min(1) }),
 ])
 export type VerifyDocumentResponse = z.infer<typeof verifyDocumentResponseSchema>
+
+/** A borrower accepting their own `Offer`-stage application's terms (DOC-4). */
+export const acceptOfferRequestSchema = z.object({
+  acknowledged: z.boolean(),
+})
+export type AcceptOfferRequest = z.infer<typeof acceptOfferRequestSchema>
+
+export const acceptOfferResponseSchema = z.union([
+  z.object({ ok: z.literal(true), checklist: z.array(documentChecklistItemSchema) }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type AcceptOfferResponse = z.infer<typeof acceptOfferResponseSchema>
+
+/** SIMULATED e-signature (DOC-4) - no real signature image or crypto, just a typed name and an agreement checkbox. */
+export const signDocumentsRequestSchema = z.object({
+  typedName: z.string().min(1),
+  agree: z.boolean(),
+})
+export type SignDocumentsRequest = z.infer<typeof signDocumentsRequestSchema>
+
+export const signDocumentsResponseSchema = z.union([
+  z.object({ ok: z.literal(true), stage: z.literal('Booking'), checklist: z.array(documentChecklistItemSchema) }),
+  z.object({ ok: z.literal(false), error: z.string().min(1) }),
+])
+export type SignDocumentsResponse = z.infer<typeof signDocumentsResponseSchema>
 
 const gradeSchema = z.enum(["A", "B", "C", "D", "E"])
 

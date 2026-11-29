@@ -1,10 +1,14 @@
 "use client"
 
 import {
+  acceptOfferResponseSchema,
   borrowerApplicationListResponseSchema,
   borrowerDisclosureResponseSchema,
+  signDocumentsResponseSchema,
+  type AcceptOfferResponse,
   type BorrowerApplicationListItem,
   type BorrowerDisclosureResponse,
+  type SignDocumentsResponse,
 } from "@aim-ready/contracts"
 
 import { SESSION_COOKIE } from "@/mock"
@@ -23,6 +27,8 @@ type Result<T> = { ok: true; data: T } | { ok: false; error: string }
 
 const UNAVAILABLE_ERROR = "We can't load your applications right now. Try again shortly."
 const DISCLOSURE_UNAVAILABLE_ERROR = "We can't load your loan terms right now. Try again shortly."
+const OFFER_UNAVAILABLE_ERROR = "We couldn't accept your offer right now. Try again shortly."
+const SIGN_UNAVAILABLE_ERROR = "We couldn't sign your documents right now. Try again shortly."
 const SESSION_ERROR = "Your session has ended. Sign in again."
 
 export function getSessionToken(): string | null {
@@ -68,5 +74,51 @@ export async function getDisclosure(id: string): Promise<Result<BorrowerDisclosu
 
   const parsed = borrowerDisclosureResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: DISCLOSURE_UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+/** Borrower accepts their own `Offer`-stage application's terms (DOC-4). */
+export async function acceptOffer(id: string, acknowledged: boolean): Promise<Result<AcceptOfferResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/accept-offer`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ acknowledged }),
+    })
+    if (!res.ok) return { ok: false, error: OFFER_UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: OFFER_UNAVAILABLE_ERROR }
+  }
+
+  const parsed = acceptOfferResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: OFFER_UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+/** SIMULATED e-signature: signs every currently pending closing document at once (DOC-4). */
+export async function signDocuments(id: string, typedName: string, agree: boolean): Promise<Result<SignDocumentsResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/sign-documents`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ typedName, agree }),
+    })
+    if (!res.ok) return { ok: false, error: SIGN_UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: SIGN_UNAVAILABLE_ERROR }
+  }
+
+  const parsed = signDocumentsResponseSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: SIGN_UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

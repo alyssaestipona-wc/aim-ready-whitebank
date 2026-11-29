@@ -72,6 +72,8 @@ describe('Applications role enforcement (e2e)', () => {
     ['PATCH', `/applications/${FAKE_ID}/documents/gov-id/verify`, 'approver'],
     ['GET', '/applications/segregation-of-duties', 'approver'],
     ['POST', `/applications/${FAKE_ID}/analyze-bank-statement`, 'approver'],
+    ['PATCH', `/applications/${FAKE_ID}/accept-offer`, 'officer'],
+    ['PATCH', `/applications/${FAKE_ID}/sign-documents`, 'officer'],
     ['POST', '/applications/branch-assisted', 'approver'],
   ])(
     '%s %s rejects a %s-role session with 401, and records the refusal',

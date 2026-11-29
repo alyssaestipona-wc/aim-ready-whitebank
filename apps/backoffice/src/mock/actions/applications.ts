@@ -9,6 +9,7 @@ import {
   createBranchApplicationRequestSchema,
   decideApplicationRequestSchema,
   decideApplicationResponseSchema,
+  governmentIdResponseSchema,
   pickApplicationResponseSchema,
   recommendApplicationRequestSchema,
   recommendApplicationResponseSchema,
@@ -34,6 +35,7 @@ import {
   type CreateBranchApplicationRequest,
   type DecideApplicationRequest,
   type DecideApplicationResponse,
+  type GovernmentIdResponse,
   type PickApplicationResponse,
   type RecommendApplicationRequest,
   type RecommendApplicationResponse,
@@ -108,6 +110,25 @@ export async function getApplication(id: string): Promise<Result<StaffApplicatio
     return { ok: false, error: UNAVAILABLE_ERROR }
   }
   const parsed = staffApplicationDetailSchema.safeParse(body)
+  if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
+  return { ok: true, data: parsed.data }
+}
+
+export async function revealGovernmentId(id: string): Promise<Result<GovernmentIdResponse>> {
+  const token = getSessionToken()
+  if (!token) return { ok: false, error: SESSION_ERROR }
+
+  let body: unknown
+  try {
+    const res = await fetch(`${API_BASE_URL}/applications/${encodeURIComponent(id)}/government-id`, {
+      headers: { Authorization: `Bearer ${token}` },
+    })
+    if (!res.ok) return { ok: false, error: UNAVAILABLE_ERROR }
+    body = await res.json()
+  } catch {
+    return { ok: false, error: UNAVAILABLE_ERROR }
+  }
+  const parsed = governmentIdResponseSchema.safeParse(body)
   if (!parsed.success) return { ok: false, error: UNAVAILABLE_ERROR }
   return { ok: true, data: parsed.data }
 }

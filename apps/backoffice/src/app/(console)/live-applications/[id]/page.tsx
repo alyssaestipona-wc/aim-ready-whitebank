@@ -19,6 +19,7 @@ import {
   requestInfo,
   resolveInfo,
   returnToOfficer,
+  revealGovernmentId,
   uploadDocument,
   verifyDocument,
 } from "@/mock/actions/applications"
@@ -82,6 +83,9 @@ export default function LiveApplicationDetailPage() {
   const [bankStatementChoice, setBankStatementChoice] = React.useState("")
   const [bankStatementError, setBankStatementError] = React.useState("")
   const [bankStatementBusy, setBankStatementBusy] = React.useState(false)
+  const [governmentId, setGovernmentId] = React.useState<string | null>(null)
+  const [governmentIdError, setGovernmentIdError] = React.useState("")
+  const [governmentIdBusy, setGovernmentIdBusy] = React.useState(false)
 
   const load = React.useCallback(async () => {
     const res = await getApplication(params.id)
@@ -338,6 +342,21 @@ export default function LiveApplicationDetailPage() {
       await load()
     } finally {
       setBankStatementBusy(false)
+    }
+  }
+
+  async function revealGovernmentIdSelected() {
+    setGovernmentIdError("")
+    setGovernmentIdBusy(true)
+    try {
+      const res = await revealGovernmentId(params.id)
+      if (!res.ok) {
+        setGovernmentIdError(res.error)
+        return
+      }
+      setGovernmentId(res.data.governmentId)
+    } finally {
+      setGovernmentIdBusy(false)
     }
   }
 
@@ -648,6 +667,29 @@ export default function LiveApplicationDetailPage() {
           ) : (
             <p>A bank statement is requested.</p>
           )}
+        </Card>
+      )}
+      {data.borrowerProfile && (
+        <Card>
+          <h2>Bureau & relationship</h2>
+          <ul>
+            <li>Bureau score: {data.borrowerProfile.bureauScore}</li>
+            <li>Trade lines: {data.borrowerProfile.tradeLines}</li>
+            <li>Utilisation: {data.borrowerProfile.utilisationPct}%</li>
+            <li>Delinquencies: {data.borrowerProfile.delinquencies}</li>
+            <li>Deposit balance: {formatPeso(data.borrowerProfile.depositBalance)}</li>
+            <li>Monthly inflows: {formatPeso(data.borrowerProfile.monthlyInflows)}</li>
+            <li>Existing loans: {data.borrowerProfile.existingLoans}</li>
+            <li>
+              Government ID: {governmentId ?? data.borrowerProfile.governmentIdMasked}{" "}
+              {governmentId === null && (
+                <Button disabled={governmentIdBusy} onClick={() => revealGovernmentIdSelected()}>
+                  Reveal
+                </Button>
+              )}
+            </li>
+          </ul>
+          {governmentIdError && <p role="alert">{governmentIdError}</p>}
         </Card>
       )}
       <Card>

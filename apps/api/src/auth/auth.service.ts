@@ -8,7 +8,10 @@ import {
 import * as bcrypt from 'bcryptjs';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, QueryFailedError, Repository } from 'typeorm';
-import { simulateNewBorrowerProfile } from '@aim-ready/core';
+import {
+  simulateGovernmentIdNumber,
+  simulateNewBorrowerProfile,
+} from '@aim-ready/core';
 
 import type {
   LoginResponse,
@@ -184,6 +187,14 @@ export class AuthService {
             stable: profile.stable,
             sanctions: profile.sanctions,
             defaulted: profile.defaulted,
+            bureauScore: profile.bureauScore,
+            tradeLines: profile.tradeLines,
+            utilisationPct: profile.utilisationPct,
+            delinquencies: profile.delinquencies,
+            depositBalance: profile.depositBalance,
+            monthlyInflows: profile.monthlyInflows,
+            existingLoans: profile.existingLoans,
+            governmentIdNumber: simulateGovernmentIdNumber(saved.id),
           }),
         );
         return saved;

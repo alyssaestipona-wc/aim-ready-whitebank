@@ -5,7 +5,12 @@ import {
   ServiceUnavailableException,
 } from '@nestjs/common';
 import { DataSource, Repository } from 'typeorm';
-import { disclosure } from '@aim-ready/core';
+import {
+  disclosure,
+  formatGovernmentId,
+  maskGovernmentId,
+  simulateGovernmentIdNumber,
+} from '@aim-ready/core';
 
 import { UserEntity } from '../users/user.entity';
 import { AuditLogEntity } from '../audit-log/audit-log.entity';
@@ -253,6 +258,14 @@ describe('ApplicationsService (integration)', () => {
         stable: true,
         sanctions: false,
         defaulted: false,
+        bureauScore: 650,
+        tradeLines: 1,
+        utilisationPct: 0,
+        delinquencies: 0,
+        depositBalance: 5_000_000,
+        monthlyInflows: 3_000_000,
+        existingLoans: 0,
+        governmentIdNumber: simulateGovernmentIdNumber(borrowerId),
       }),
     );
   });
@@ -629,6 +642,27 @@ describe('ApplicationsService (integration)', () => {
       ]);
     });
 
+    it('includes bureau-detail and relationship data, with the government ID masked', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const detail = await service.findOneForTenant(
+        TENANT_ID,
+        result.applicationId,
+      );
+      expect(detail.borrowerProfile).toEqual({
+        bureauScore: 650,
+        tradeLines: 1,
+        utilisationPct: 0,
+        delinquencies: 0,
+        depositBalance: 5_000_000,
+        monthlyInflows: 3_000_000,
+        existingLoans: 0,
+        governmentIdMasked: maskGovernmentId(
+          simulateGovernmentIdNumber(borrowerId),
+        ),
+      });
+    });
+
     it('seeds a Missing checklist from the applicant type, Payslip for a stable income history', async () => {
       const result = await service.create(user(), validDto());
       if (!result.ok) throw new Error('expected success');
@@ -743,6 +777,88 @@ describe('ApplicationsService (integration)', () => {
       await expect(
         service.findOneForTenant(TENANT_ID, 'not-a-uuid'),
       ).rejects.toBeInstanceOf(NotFoundException);
+    });
+  });
+
+  describe('revealGovernmentId', () => {
+    const staff = () => ({
+      ...user(),
+      sub: '88888888-8888-8888-8888-888888888888',
+      email: 'risk@kalinawbank.ph',
+      role: 'risk',
+    });
+
+    it('reveals the real, unmasked government ID and audit-logs it, with no ID value in the entry', async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      const revealed = await service.revealGovernmentId(
+        staff(),
+        result.applicationId,
+      );
+      expect(revealed).toBe(
+        formatGovernmentId(simulateGovernmentIdNumber(borrowerId)),
+      );
+      const entries = await auditLog.list(TENANT_ID);
+      const entry = entries.find(
+        (e) =>
+          e.action === 'government_id_revealed' &&
+          e.detail.applicationId === result.applicationId,
+      );
+      expect(entry).toMatchObject({
+        actorId: staff().sub,
+        actorEmail: 'risk@kalinawbank.ph',
+        actorRole: 'risk',
+      });
+      expect(JSON.stringify(entry?.detail)).not.toContain(
+        simulateGovernmentIdNumber(borrowerId),
+      );
+    });
+
+    it("refuses another tenant's application the same way as a missing one, and audit-logs the refusal", async () => {
+      const result = await service.create(user(), validDto());
+      if (!result.ok) throw new Error('expected success');
+      await expect(
+        service.revealGovernmentId(
+          { ...staff(), tenantId: 'another-tenant' },
+          result.applicationId,
+        ),
+      ).rejects.toBeInstanceOf(NotFoundException);
+      const entries = await auditLog.list('another-tenant');
+      const entry = entries.find(
+        (e) =>
+          e.action === 'government_id_reveal_refused' &&
+          e.detail.applicationId === result.applicationId,
+      );
+      expect(entry).toMatchObject({ actorId: staff().sub });
+    });
+
+    it('refuses a malformed id as not-found, never reaching the database', async () => {
+      await expect(
+        service.revealGovernmentId(staff(), 'not-a-uuid'),
+      ).rejects.toBeInstanceOf(NotFoundException);
+    });
+
+    it('throws a distinct failure when the application store is unreachable', async () => {
+      const brokenApplications = {
+        findOne: () => Promise.reject(new Error('connection refused')),
+      } as unknown as Repository<ApplicationEntity>;
+      const brokenService = new ApplicationsService(
+        brokenApplications,
+        consents,
+        profiles,
+        users,
+        drafts,
+        dataSource,
+        tenantConfig,
+        auditLog,
+        coreBanking,
+      );
+      await expect(
+        brokenService.revealGovernmentId(
+          staff(),
+          '11111111-1111-1111-1111-111111111111',
+        ),
+      ).rejects.toBeInstanceOf(ServiceUnavailableException);
     });
   });
 
@@ -3939,6 +4055,16 @@ describe('ApplicationsService (integration)', () => {
       expect(profile).not.toBeNull();
       expect(profile?.age).toBe(30);
       expect(profile?.yearsAsCustomer).toBe(0);
+      expect(profile).toMatchObject({
+        bureauScore: 650,
+        tradeLines: 1,
+        utilisationPct: 0,
+        delinquencies: 0,
+        depositBalance: 5_000_000,
+        monthlyInflows: 3_000_000,
+        existingLoans: 0,
+      });
+      expect(profile?.governmentIdNumber).toMatch(/^\d{12}$/);
 
       if (!result.ok) throw new Error('expected success');
       const application = await applications.findOne({

@@ -204,6 +204,31 @@ export class ApplicationsController {
     return this.applications.findOneForTenant(user.tenantId, id);
   }
 
+  /**
+   * WF-4's "Reveal" action for the government ID masked in `detail()`'s
+   * `borrowerProfile.governmentIdMasked` - deliberately reuses the same
+   * full staff-role set as `detail()` rather than narrowing it (see
+   * ADR on this reuse-vs-narrow decision); every call is audit-logged.
+   */
+  @Get(':id/government-id')
+  @Roles(...STAFF_ROLES)
+  async governmentId(
+    @Req() req: RequestWithSession,
+    @Param('id') id: string,
+  ): Promise<{ governmentId: string }> {
+    const user = req.user!;
+    const governmentId = await this.applications.revealGovernmentId(
+      {
+        sub: user.sub,
+        tenantId: user.tenantId,
+        email: user.email,
+        role: user.role,
+      },
+      id,
+    );
+    return { governmentId };
+  }
+
   @Patch(':id/decide')
   @Roles('approver')
   @HttpCode(200)

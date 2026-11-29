@@ -370,6 +370,18 @@ export const bankStatementAnalysisSchema = z.object({
 })
 export type BankStatementAnalysis = z.infer<typeof bankStatementAnalysisSchema>
 
+export const borrowerProfileSchema = z.object({
+  bureauScore: z.number().int(),
+  tradeLines: z.number().int(),
+  utilisationPct: z.number().int(),
+  delinquencies: z.number().int(),
+  depositBalance: z.number().int(),
+  monthlyInflows: z.number().int(),
+  existingLoans: z.number().int(),
+  governmentIdMasked: z.string().min(1),
+})
+export type BorrowerProfileView = z.infer<typeof borrowerProfileSchema>
+
 export const staffApplicationDetailSchema = z.object({
   id: z.string().min(1),
   tenantId: z.string().min(1),
@@ -400,8 +412,14 @@ export const staffApplicationDetailSchema = z.object({
   history: z.array(activityEventSchema),
   documents: z.array(documentChecklistItemSchema),
   bankStatementAnalysis: bankStatementAnalysisSchema.nullable(),
+  borrowerProfile: borrowerProfileSchema.nullable(),
 })
 export type StaffApplicationDetail = z.infer<typeof staffApplicationDetailSchema>
+
+export const governmentIdResponseSchema = z.object({
+  governmentId: z.string().min(1),
+})
+export type GovernmentIdResponse = z.infer<typeof governmentIdResponseSchema>
 
 export const decideApplicationRequestSchema = z.object({
   decision: z.enum(["approve", "decline"]),

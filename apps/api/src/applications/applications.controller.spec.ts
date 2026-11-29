@@ -35,9 +35,10 @@ describe('ApplicationsController roles', () => {
     'compliance',
   ];
 
-  it('restricts list/detail to staff roles, not borrower', () => {
+  it('restricts list/detail/governmentId to staff roles, not borrower', () => {
     expect(rolesOf(proto.list)).toEqual(STAFF_ROLES);
     expect(rolesOf(proto.detail)).toEqual(STAFF_ROLES);
+    expect(rolesOf(proto.governmentId)).toEqual(STAFF_ROLES);
   });
 
   it('leaves create/close/mine/disclosure/loan borrower-only at the class level', () => {

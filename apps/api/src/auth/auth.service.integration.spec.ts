@@ -319,7 +319,15 @@ describe('AuthService (integration)', () => {
         stable: true,
         sanctions: false,
         defaulted: false,
+        bureauScore: 650,
+        tradeLines: 1,
+        utilisationPct: 0,
+        delinquencies: 0,
+        depositBalance: 5_000_000,
+        monthlyInflows: 3_000_000,
+        existingLoans: 0,
       });
+      expect(profile?.governmentIdNumber).toMatch(/^\d{12}$/);
 
       // The new password round-trips through the real login path.
       const loginResult = await service.login({

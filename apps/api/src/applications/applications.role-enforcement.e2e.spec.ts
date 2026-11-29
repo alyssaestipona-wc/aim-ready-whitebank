@@ -123,4 +123,20 @@ describe('Applications role enforcement (e2e)', () => {
     const body = res.body as { monthlyPayment: number };
     expect(body.monthlyPayment).toBeGreaterThan(0);
   });
+
+  /**
+   * Proves the global `ValidationPipe`'s `forbidNonWhitelisted` actually
+   * applies to this `@Public()` route too - `@Public()` only skips the
+   * auth guard, never the validation pipe, which is a global, not
+   * per-route, concern.
+   */
+  it('POST /calculator/estimate rejects an extraneous field', async () => {
+    const server = app.getHttpServer() as Server;
+
+    const res = await request(server)
+      .post('/calculator/estimate')
+      .send({ product: 'PL', amount: 2000000, tenor: 12, extra: 'x' });
+
+    expect(res.status).toBe(400);
+  });
 });

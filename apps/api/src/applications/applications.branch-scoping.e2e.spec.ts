@@ -51,11 +51,43 @@ describe('Branch-scoped queue (e2e)', () => {
     tokens = moduleRef.get(TokenService);
     users = moduleRef.get(getRepositoryToken(UserEntity));
     applications = moduleRef.get(getRepositoryToken(ApplicationEntity));
+    await cleanupFixtures();
   });
 
   afterAll(async () => {
+    await cleanupFixtures();
     await app.close();
   });
+
+  /**
+   * Every fixture this file creates uses a `branch-e2e-...@kalinaw.test`
+   * email (the numbered borrowers, plus the two fixed officer accounts) -
+   * scoped by that prefix rather than a blanket delete, matching
+   * `applications.service.integration.spec.ts`'s own documented
+   * per-email cleanup convention (parallel workers, resilience to an
+   * interrupted previous run). Runs both before (clean up a prior
+   * interrupted run) and after (so a consecutive local rerun - no fresh
+   * DB in between - doesn't see this file's own leftover rows either).
+   */
+  async function cleanupFixtures(): Promise<void> {
+    const stale = await users.find({
+      where: { tenantId: TENANT_ID },
+    });
+    const ids = stale
+      .filter((u) => u.email.startsWith('branch-e2e-'))
+      .map((u) => u.id);
+    if (ids.length === 0) return;
+    await applications
+      .createQueryBuilder()
+      .delete()
+      .where('borrower_id IN (:...ids)', { ids })
+      .execute();
+    await users
+      .createQueryBuilder()
+      .delete()
+      .where('id IN (:...ids)', { ids })
+      .execute();
+  }
 
   function sessionFor(sub: string, role: string) {
     return tokens.signSession({

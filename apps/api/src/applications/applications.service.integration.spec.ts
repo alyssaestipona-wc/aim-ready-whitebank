@@ -122,6 +122,11 @@ describe('ApplicationsService (integration)', () => {
   const EXTRA_TEST_EMAILS = [
     'other-borrower@email.com',
     'other-tenant-borrower@email.com',
+    'branch-scoping-other-borrower@kalinaw.test',
+    'branch-scoping-test@kalinaw.test',
+    'branch-unconfigured-test@kalinaw.test',
+    'branch-scoped-customer@email.com',
+    'branch-officer-scoped-test@kalinaw.test',
   ];
 
   const validBranchDto = (

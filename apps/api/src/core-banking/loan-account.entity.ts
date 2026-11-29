@@ -53,12 +53,20 @@ export class LoanAccountEntity {
   monthlyPayment!: number;
 
   /**
-   * Simulated, deterministic placeholder (e.g. `SIM-{borrowerId}`) - no
-   * real captured bank-account number exists anywhere in this system. See
-   * design.md's "disbTo is a simulated, deterministic placeholder" decision.
+   * One or two resolved disbursement destinations - see
+   * `real-disbursement-destination-config`'s design.md. Each entry is
+   * `{type, ref, label, amount}`; a `borrower_account` entry's `ref` is a
+   * simulated, deterministic placeholder (e.g. `SIM-{borrowerId}`) - no
+   * real captured bank-account number exists anywhere in this system.
+   * Resolved and stored once at creation, never recomputed on read.
    */
-  @Column({ name: 'disb_to' })
-  disbTo!: string;
+  @Column({ type: 'jsonb' })
+  disbursements!: Array<{
+    type: 'borrower_account' | 'third_party';
+    ref: string;
+    label: string;
+    amount: number;
+  }>;
 
   @Column({ type: 'varchar' })
   status!: LoanAccountStatus;
